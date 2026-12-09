@@ -1,0 +1,21 @@
+server:
+  port: 8094
+
+spring:
+  application:
+    name: mcp-metrics-server
+  threads:
+    virtual:
+      enabled: true
+  ai:
+    mcp:
+      server:
+        name: mcp-metrics-server
+        version: 0.1.0
+        type: SYNC
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

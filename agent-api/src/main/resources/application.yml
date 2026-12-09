@@ -1,0 +1,43 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: agent-api
+  profiles:
+    default: gateway
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/nexus_aiops_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: ${MYSQL_APP_USER:nexus_app}
+    password: ${MYSQL_APP_PASSWORD:NexusApp_2026!}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  ai:
+    openai:
+      base-url: ${AEGIS_GATEWAY_BASE_URL:http://localhost:8080/v1}
+      api-key: ${AEGIS_GATEWAY_API_KEY:ag-nexus-internal-key}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+---
+spring:
+  config:
+    activate:
+      on-profile: standalone
+  ai:
+    openai:
+      base-url: ${STANDALONE_LLM_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+      api-key: ${STANDALONE_LLM_API_KEY:placeholder-key}

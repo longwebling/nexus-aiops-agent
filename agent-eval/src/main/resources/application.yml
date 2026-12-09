@@ -1,0 +1,8 @@
+spring:
+  application:
+    name: agent-eval
+  main:
+    web-application-type: none
+  threads:
+    virtual:
+      enabled: true
