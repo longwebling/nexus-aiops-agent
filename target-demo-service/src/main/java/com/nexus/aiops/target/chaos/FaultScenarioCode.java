@@ -1,0 +1,9 @@
+package com.nexus.aiops.target.chaos;
+
+public enum FaultScenarioCode {
+    SCENARIO_01_SLOW_SQL,
+    SCENARIO_02_PROMO_NPE_COMMIT,
+    SCENARIO_03_ASYNC_POOL_EXHAUSTED,
+    SCENARIO_04_COMPOUND_CONFIG_AND_SQL,
+    SCENARIO_05_GATEWAY_RATE_LIMIT
+}

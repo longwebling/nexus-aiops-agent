@@ -1,5 +1,7 @@
 # Maven & Java
 target/
+!**/src/**/target/
+!**/src/**/target/**
 pom.xml.tag
 pom.xml.releaseBackup
 pom.xml.versionsBackup
