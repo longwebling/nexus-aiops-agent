@@ -13,6 +13,13 @@ spring:
         name: mcp-git-server
         version: 0.1.0
         type: SYNC
+        sse-endpoint: /sse
+        sse-message-endpoint: /mcp/message
+
+nexus:
+  mcp:
+    git-repo-dir: ${NEXUS_TARGET_GIT_REPO_DIR:./runtime-data/target-git-repo}
+    auto-init-fixture: true
 
 management:
   endpoints:

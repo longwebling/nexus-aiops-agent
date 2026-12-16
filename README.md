@@ -191,9 +191,9 @@ nexus-aiops-agent/
 ## 八、 Week 5 ~ Week 10 研发推进清单（Checklist）
 
 ### Week 5：基础设施、电商订单靶机与 4+1 MCP Server 集群
-- [ ] 初始化 Maven 多模块父工程与 `deploy/docker-compose.infra.yml`（一键就绪 MySQL 8 `slow_log`、Redis 7 与 Prometheus）
-- [ ] 完成 `target-demo-service`（20 万订单种子数据、JSONL 结构化日志、内置 Git 缺陷提交仓库、5 类 `/chaos/*` 故障注入与 `/ops/*` 受控恢复接口）
-- [ ] 完成 `mcp-common`、4 个只读诊断 MCP（`8091`~`8094`）及高危 `mcp-ops-server`（`8095`），通过 MCP Inspector 与集成测试验证全部 **17 个工具**动态发现与安全拦截
+- [x] 初始化 Maven 多模块父工程与 `deploy/docker-compose.infra.yml`（一键就绪 MySQL 8 `slow_log`、Redis 7 与 Prometheus）
+- [x] 完成 `target-demo-service`（20 万订单种子数据、JSONL 结构化日志、内置 Git 缺陷提交仓库、5 类 `/chaos/*` 故障注入与 `/ops/*` 受控恢复接口）
+- [x] 完成 `mcp-common`、4 个只读诊断 MCP（`8091`~`8094`）及高危 `mcp-ops-server`（`8095`），通过 MCP Inspector 与集成测试验证全部 **17 个工具**动态发现与安全拦截
 
 ### Week 6：Multi-Agent 动态并行图编排与双模网关对接
 - [ ] 实现 `NexusGraphState`、隔离槽位并发合并 Reducer 与 `Triage → 动态 1~4 路专家并行 → EvidenceMerge → Summary` 核心工作流

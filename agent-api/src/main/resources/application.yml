@@ -10,14 +10,14 @@ spring:
     virtual:
       enabled: true
   datasource:
-    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/nexus_aiops_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:13306}/nexus_aiops_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     username: ${MYSQL_APP_USER:nexus_app}
     password: ${MYSQL_APP_PASSWORD:NexusApp_2026!}
     driver-class-name: com.mysql.cj.jdbc.Driver
   data:
     redis:
       host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
+      port: ${REDIS_PORT:16379}
   ai:
     openai:
       base-url: ${AEGIS_GATEWAY_BASE_URL:http://localhost:8080/v1}

@@ -8,10 +8,23 @@ spring:
     virtual:
       enabled: true
   datasource:
-    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:3306}/nexus_target_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    url: jdbc:mysql://${MYSQL_HOST:localhost}:${MYSQL_PORT:13306}/nexus_target_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     username: ${MYSQL_TARGET_USER:target_app}
     password: ${MYSQL_TARGET_PASSWORD:TargetApp_2026!}
     driver-class-name: com.mysql.cj.jdbc.Driver
+    hikari:
+      pool-name: target-hikari-pool
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 3000
+
+nexus:
+  target:
+    log-dir: ${NEXUS_SHARED_LOG_DIR:./runtime-data/logs}
+    gateway:
+      base-url: ${AEGIS_GATEWAY_BASE_URL:http://localhost:8080/v1}
+      api-key: ${AEGIS_GATEWAY_API_KEY:ag-nexus-internal-key}
+      live-call-enabled: ${TARGET_GATEWAY_LIVE_CALL:false}
 
 management:
   endpoints:
@@ -21,3 +34,6 @@ management:
   metrics:
     tags:
       application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
