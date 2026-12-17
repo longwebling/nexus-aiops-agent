@@ -1,0 +1,26 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background-color: #020617;
+  color: #f1f5f9;
+  font-family: 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+}
+
+.el-drawer {
+  background-color: #0f172a !important;
+}
+
+.el-table {
+  --el-table-bg-color: #0f172a;
+  --el-table-tr-bg-color: #0f172a;
+  --el-table-header-bg-color: #020617;
+  --el-table-row-hover-bg-color: #1e293b;
+  --el-table-border-color: #1e293b;
+}

@@ -97,4 +97,57 @@ public final class StateModels {
             ProposedOpsAction proposedAction
     ) {
     }
+
+    public enum ApprovalDecisionStatus {
+        PENDING,
+        APPROVED,
+        REJECTED,
+        EXPIRED
+    }
+
+    public enum VerificationVerdict {
+        SKIPPED,
+        VERIFIED_RECOVERED,
+        PARTIALLY_RECOVERED,
+        STILL_ABNORMAL
+    }
+
+    public record ApprovalTicket(
+            Long approvalId,
+            String threadId,
+            String mcpServer,
+            String toolName,
+            Map<String, Object> originalParams,
+            Map<String, Object> finalParams,
+            ApprovalDecisionStatus decision,
+            String approver,
+            String comment,
+            String approvalToken,
+            Instant decidedAt
+    ) {
+    }
+
+    public record OpsExecutionResult(
+            boolean success,
+            String mcpServer,
+            String toolName,
+            Map<String, Object> executedParams,
+            String summary,
+            Map<String, Object> data,
+            String errorMessage,
+            Instant executedAt
+    ) {
+    }
+
+    public record VerificationResult(
+            VerificationVerdict verdict,
+            List<Integer> probeHttpStatuses,
+            List<Long> probeLatenciesMs,
+            Map<String, Object> beforeMetrics,
+            Map<String, Object> afterMetrics,
+            int newErrorLogCount,
+            String summary,
+            Instant verifiedAt
+    ) {
+    }
 }

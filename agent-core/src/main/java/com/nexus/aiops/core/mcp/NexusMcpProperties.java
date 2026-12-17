@@ -9,6 +9,7 @@ public class NexusMcpProperties {
     private String mysqlUrl = "http://localhost:8092";
     private String gitUrl = "http://localhost:8093";
     private String metricsUrl = "http://localhost:8094";
+    private String opsUrl = "http://localhost:8095";
     private int requestTimeoutSeconds = 15;
 
     public String getLogUrl() {
@@ -41,6 +42,14 @@ public class NexusMcpProperties {
 
     public void setMetricsUrl(String metricsUrl) {
         this.metricsUrl = metricsUrl;
+    }
+
+    public String getOpsUrl() {
+        return opsUrl;
+    }
+
+    public void setOpsUrl(String opsUrl) {
+        this.opsUrl = opsUrl;
     }
 
     public int getRequestTimeoutSeconds() {

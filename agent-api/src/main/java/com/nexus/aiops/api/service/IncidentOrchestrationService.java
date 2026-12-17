@@ -2,6 +2,7 @@ package com.nexus.aiops.api.service;
 
 import com.nexus.aiops.api.dto.AlertmanagerWebhookPayload;
 import com.nexus.aiops.api.dto.InvestigateRequest;
+import com.nexus.aiops.api.repository.ApprovalJdbcRepository;
 import com.nexus.aiops.api.repository.IncidentJdbcRepository;
 import com.nexus.aiops.api.sse.IncidentSseHub;
 import com.nexus.aiops.core.event.IncidentEvent;
@@ -9,10 +10,11 @@ import com.nexus.aiops.core.event.SseEventType;
 import com.nexus.aiops.core.graph.TroubleshootingGraphService;
 import com.nexus.aiops.core.graph.TroubleshootingGraphService.InvestigationCommand;
 import com.nexus.aiops.core.graph.TroubleshootingGraphService.TroubleshootingRunResult;
-import com.nexus.aiops.core.state.StateModels.RootCauseReport;
-import com.nexus.aiops.core.state.StateModels.TriggerSource;
+import com.nexus.aiops.core.nodes.OpsExecuteNode;
+import com.nexus.aiops.core.state.StateModels.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -32,6 +34,7 @@ public class IncidentOrchestrationService {
 
     private final TroubleshootingGraphService graphService;
     private final IncidentJdbcRepository repository;
+    private final ApprovalJdbcRepository approvalRepository;
     private final IncidentSseHub sseHub;
     private final AlertDedupStore alertDedupStore;
 
@@ -41,8 +44,20 @@ public class IncidentOrchestrationService {
             IncidentSseHub sseHub,
             AlertDedupStore alertDedupStore
     ) {
+        this(graphService, repository, null, sseHub, alertDedupStore);
+    }
+
+    @Autowired
+    public IncidentOrchestrationService(
+            TroubleshootingGraphService graphService,
+            IncidentJdbcRepository repository,
+            ApprovalJdbcRepository approvalRepository,
+            IncidentSseHub sseHub,
+            AlertDedupStore alertDedupStore
+    ) {
         this.graphService = graphService;
         this.repository = repository;
+        this.approvalRepository = approvalRepository;
         this.sseHub = sseHub;
         this.alertDedupStore = alertDedupStore;
     }
@@ -130,12 +145,151 @@ public class IncidentOrchestrationService {
         return repository.findSessionByThreadId(threadId).map(session -> {
             Map<String, Object> detail = new LinkedHashMap<>(session);
             detail.put("stepTraces", repository.findTracesAfterSeq(threadId, 0));
+            detail.put("approvalRecords", approvalRepository != null
+                    ? approvalRepository.findByThreadId(threadId)
+                    : List.of());
             return detail;
         });
     }
 
     public Map<String, Object> listIncidents(String status, String triggerSource, String category, int page, int size) {
         return repository.findSessionsPaged(status, triggerSource, category, page, size);
+    }
+
+    public void resumeAfterApprovalAsync(
+            String threadId,
+            ApprovalTicket ticket,
+            Object preliminaryReport,
+            long preApprovalLatencyMs
+    ) {
+        Thread.ofVirtual().name("incident-resume-" + threadId).start(() -> {
+            long resumeStartMs = System.currentTimeMillis();
+            try {
+                TroubleshootingRunResult result = graphService.resumeAfterApproval(threadId, ticket, event -> {
+                    IncidentEvent persisted = normalizeEventForTrace(event);
+                    int seq = sseHub.nextSeq(threadId);
+                    try {
+                        repository.appendStepTrace(threadId, seq, persisted);
+                    } catch (Exception dbEx) {
+                        log.warn("Failed to persist resumed step trace for {}: {}", threadId, dbEx.getMessage());
+                    }
+                    if (event.eventType() == SseEventType.MCP_TOOL_RESULT
+                            && OpsExecuteNode.NODE_NAME.equals(event.agentName())) {
+                        try {
+                            repository.updateSessionStatus(threadId, "VERIFYING");
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    sseHub.publish(threadId, seq, event.eventType(), event.agentName(), event.payload());
+                });
+
+                OpsExecutionResult opsResult = result.opsExecutionResult();
+                VerificationResult verifyResult = result.verificationResult();
+                if (approvalRepository != null && ticket.approvalId() != null && opsResult != null) {
+                    approvalRepository.updateExecutionResult(ticket.approvalId(), opsResult);
+                }
+
+                long totalLatencyMs = preApprovalLatencyMs + Math.max(0L, System.currentTimeMillis() - resumeStartMs);
+                String verdict = (verifyResult != null && verifyResult.verdict() != null)
+                        ? verifyResult.verdict().name()
+                        : VerificationVerdict.SKIPPED.name();
+
+                repository.completeWithVerification(
+                        threadId,
+                        "COMPLETED",
+                        verdict,
+                        verifyResult,
+                        result.totalTokens(),
+                        totalLatencyMs
+                );
+
+                Object reportObj = result.rootCauseReport() != null ? result.rootCauseReport() : preliminaryReport;
+                Map<String, Object> donePayload = new LinkedHashMap<>();
+                donePayload.put("finalStatus", "COMPLETED");
+                donePayload.put("rootCauseReport", reportObj);
+                donePayload.put("verificationResult", verifyResult != null ? verifyResult : Map.of("verdict", verdict));
+                donePayload.put("totalSteps", result.totalSteps());
+                donePayload.put("totalTokens", result.totalTokens());
+                donePayload.put("totalLatencyMs", totalLatencyMs);
+
+                emitAndRecord(
+                        threadId,
+                        SseEventType.REPORT_COMPLETED,
+                        "FinalizeNode",
+                        "REPORT_COMPLETED",
+                        null,
+                        null,
+                        null,
+                        "高危操作闭环复检完成: " + verdict,
+                        totalLatencyMs,
+                        "SUCCESS",
+                        donePayload
+                );
+            } catch (Exception ex) {
+                long totalLatencyMs = preApprovalLatencyMs + Math.max(0L, System.currentTimeMillis() - resumeStartMs);
+                log.error("Approval resume failed for threadId={}: {}", threadId, ex.getMessage(), ex);
+                repository.failSession(threadId, ex.getMessage(), totalLatencyMs);
+
+                Map<String, Object> failPayload = Map.of(
+                        "errorCode", ex.getClass().getSimpleName(),
+                        "errorMessage", ex.getMessage() == null ? "Unexpected error during approval resume" : ex.getMessage(),
+                        "failedAtNode", "OpsResumeGraph"
+                );
+                emitAndRecord(
+                        threadId,
+                        SseEventType.SESSION_FAILED,
+                        "Orchestrator",
+                        "SESSION_FAILED",
+                        null,
+                        null,
+                        null,
+                        "审批恢复执行失败: " + ex.getMessage(),
+                        totalLatencyMs,
+                        "FAILED",
+                        failPayload
+                );
+            }
+        });
+    }
+
+    public void emitAndRecord(
+            String threadId,
+            SseEventType eventType,
+            String agentName,
+            String traceType,
+            String mcpServer,
+            String toolName,
+            Map<String, Object> toolArgs,
+            String summary,
+            long latencyMs,
+            String status,
+            Map<String, Object> payload
+    ) {
+        int seq = sseHub.nextSeq(threadId);
+        IncidentEvent event = new IncidentEvent(
+                threadId,
+                eventType,
+                agentName,
+                0,
+                traceType,
+                null,
+                mcpServer,
+                toolName,
+                toolArgs,
+                summary,
+                false,
+                0,
+                latencyMs,
+                status,
+                payload,
+                Instant.now()
+        );
+        try {
+            repository.appendStepTrace(threadId, seq, event);
+        } catch (Exception dbEx) {
+            log.warn("Failed to persist {} trace for {}: {}", eventType, threadId, dbEx.getMessage());
+        }
+        sseHub.publish(threadId, seq, eventType, agentName, payload);
     }
 
     private void launchAsync(
@@ -150,18 +304,25 @@ public class IncidentOrchestrationService {
     ) {
         repository.createSession(threadId, title, triggerSource.name(), alertFingerprint, targetService, rawQuery, alertPayload);
 
-        int startSeq = sseHub.nextSeq(threadId);
         Map<String, Object> startPayload = Map.of(
                 "title", title,
                 "triggerSource", triggerSource.name(),
                 "targetService", targetService,
                 "lookbackMinutes", lookbackMinutes
         );
-        IncidentEvent startEvent = IncidentEvent.nodeTransition(
-                threadId, SseEventType.SESSION_STARTED, "Orchestrator", null,
-                "排障会话已创建: " + title, 0, 0L, startPayload);
-        repository.appendStepTrace(threadId, startSeq, startEvent);
-        sseHub.publish(threadId, startSeq, SseEventType.SESSION_STARTED, "Orchestrator", startPayload);
+        emitAndRecord(
+                threadId,
+                SseEventType.SESSION_STARTED,
+                "Orchestrator",
+                "SESSION_STARTED",
+                null,
+                null,
+                null,
+                "排障会话已创建: " + title,
+                0L,
+                "SUCCESS",
+                startPayload
+        );
 
         Thread.ofVirtual().name("incident-" + threadId).start(() -> runGraph(
                 new InvestigationCommand(threadId, triggerSource, targetService, rawQuery, alertPayload, lookbackMinutes)
@@ -173,9 +334,10 @@ public class IncidentOrchestrationService {
         long startMs = System.currentTimeMillis();
         try {
             TroubleshootingRunResult result = graphService.execute(command, event -> {
+                IncidentEvent persisted = normalizeEventForTrace(event);
                 int seq = sseHub.nextSeq(threadId);
                 try {
-                    repository.appendStepTrace(threadId, seq, event);
+                    repository.appendStepTrace(threadId, seq, persisted);
                 } catch (Exception dbEx) {
                     log.warn("Failed to persist step trace for {}: {}", threadId, dbEx.getMessage());
                 }
@@ -188,6 +350,54 @@ public class IncidentOrchestrationService {
 
             RootCauseReport report = result.rootCauseReport();
             String category = report != null ? report.rootCauseCategory() : "UNKNOWN";
+
+            if (result.interruptedForApproval()) {
+                ProposedOpsAction action = report != null ? report.proposedAction() : null;
+                long approvalId = 0L;
+                if (approvalRepository != null && action != null) {
+                    approvalId = approvalRepository.createPendingApproval(
+                            threadId,
+                            action.mcpServer(),
+                            action.toolName(),
+                            action.toolArgs(),
+                            action.riskLevel(),
+                            action.impactSummary()
+                    );
+                }
+                repository.updateWaitingApproval(
+                        threadId,
+                        category,
+                        report,
+                        result.totalSteps(),
+                        result.totalTokens(),
+                        result.totalLatencyMs()
+                );
+
+                Map<String, Object> approvalPayload = new LinkedHashMap<>();
+                approvalPayload.put("approvalId", approvalId);
+                approvalPayload.put("riskLevel", action != null ? action.riskLevel() : "HIGH_RISK_WRITE");
+                approvalPayload.put("mcpServer", action != null ? action.mcpServer() : "mcp-ops-server");
+                approvalPayload.put("toolName", action != null ? action.toolName() : "");
+                approvalPayload.put("proposedParams", action != null && action.toolArgs() != null ? action.toolArgs() : Map.of());
+                approvalPayload.put("impactSummary", action != null ? action.impactSummary() : "");
+                approvalPayload.put("preliminaryReport", report);
+
+                emitAndRecord(
+                        threadId,
+                        SseEventType.APPROVAL_REQUIRED,
+                        "HumanApprovalInterrupt",
+                        "APPROVAL_REQUIRED",
+                        action != null ? action.mcpServer() : "mcp-ops-server",
+                        action != null ? action.toolName() : null,
+                        action != null ? action.toolArgs() : null,
+                        "触发高危运维动作审批: " + (action != null ? action.toolName() : ""),
+                        result.totalLatencyMs(),
+                        "WAITING_APPROVAL",
+                        approvalPayload
+                );
+                return;
+            }
+
             repository.completeSession(
                     threadId,
                     "COMPLETED",
@@ -198,41 +408,76 @@ public class IncidentOrchestrationService {
                     result.totalLatencyMs()
             );
 
-            int doneSeq = sseHub.nextSeq(threadId);
             Map<String, Object> donePayload = new LinkedHashMap<>();
             donePayload.put("finalStatus", "COMPLETED");
             donePayload.put("rootCauseReport", report);
+            donePayload.put("verificationResult", Map.of("verdict", VerificationVerdict.SKIPPED.name()));
             donePayload.put("totalSteps", result.totalSteps());
             donePayload.put("totalTokens", result.totalTokens());
             donePayload.put("totalLatencyMs", result.totalLatencyMs());
 
-            IncidentEvent doneEvent = IncidentEvent.nodeTransition(
-                    threadId, SseEventType.REPORT_COMPLETED, "FinalizeNode", null,
+            emitAndRecord(
+                    threadId,
+                    SseEventType.REPORT_COMPLETED,
+                    "FinalizeNode",
+                    "REPORT_COMPLETED",
+                    null,
+                    null,
+                    null,
                     "排障分析完成: " + (report != null ? report.summaryTitle() : "已完成"),
-                    0, result.totalLatencyMs(), donePayload);
-            repository.appendStepTrace(threadId, doneSeq, doneEvent);
-            sseHub.publish(threadId, doneSeq, SseEventType.REPORT_COMPLETED, "FinalizeNode", donePayload);
+                    result.totalLatencyMs(),
+                    "SUCCESS",
+                    donePayload
+            );
         } catch (Exception ex) {
             long latencyMs = System.currentTimeMillis() - startMs;
             log.error("Troubleshooting execution failed for threadId={}: {}", threadId, ex.getMessage(), ex);
             repository.failSession(threadId, ex.getMessage(), latencyMs);
 
-            int failSeq = sseHub.nextSeq(threadId);
             Map<String, Object> failPayload = Map.of(
                     "errorCode", ex.getClass().getSimpleName(),
                     "errorMessage", ex.getMessage() == null ? "Unexpected error" : ex.getMessage(),
                     "failedAtNode", "TroubleshootingGraph"
             );
-            IncidentEvent failEvent = new IncidentEvent(
-                    threadId, SseEventType.SESSION_FAILED, "Orchestrator", 0,
-                    "STATE_TRANSITION", null, null, null, null,
-                    "排障异常终止: " + ex.getMessage(), false, 0, latencyMs, "FAILED", failPayload, Instant.now());
-            try {
-                repository.appendStepTrace(threadId, failSeq, failEvent);
-            } catch (Exception ignored) {
-            }
-            sseHub.publish(threadId, failSeq, SseEventType.SESSION_FAILED, "Orchestrator", failPayload);
+            emitAndRecord(
+                    threadId,
+                    SseEventType.SESSION_FAILED,
+                    "Orchestrator",
+                    "SESSION_FAILED",
+                    null,
+                    null,
+                    null,
+                    "排障异常终止: " + ex.getMessage(),
+                    latencyMs,
+                    "FAILED",
+                    failPayload
+            );
         }
+    }
+
+    private static IncidentEvent normalizeEventForTrace(IncidentEvent event) {
+        if (event.eventType() == SseEventType.REMEDIATION_VERIFIED
+                && !"REMEDIATION_VERIFIED".equals(event.traceType())) {
+            return new IncidentEvent(
+                    event.threadId(),
+                    event.eventType(),
+                    event.agentName(),
+                    event.stepIndex(),
+                    "REMEDIATION_VERIFIED",
+                    event.modelAlias(),
+                    event.mcpServer(),
+                    event.toolName(),
+                    event.toolArgs(),
+                    event.summary(),
+                    event.truncated(),
+                    event.tokensUsed(),
+                    event.latencyMs(),
+                    event.status(),
+                    event.payload(),
+                    event.timestamp()
+            );
+        }
+        return event;
     }
 
     private static String generateThreadId() {

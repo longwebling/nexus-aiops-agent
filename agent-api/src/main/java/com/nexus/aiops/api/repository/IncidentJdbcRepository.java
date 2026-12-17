@@ -86,6 +86,72 @@ public class IncidentJdbcRepository {
                 truncate(errorMessage, 1000), totalLatencyMs, threadId);
     }
 
+    public int findMaxEventSeq(String threadId) {
+        Integer max = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(MAX(event_seq), 0) FROM agent_step_trace WHERE thread_id = ?",
+                Integer.class, threadId);
+        return max == null ? 0 : max;
+    }
+
+    public void updateSessionStatus(String threadId, String status) {
+        jdbcTemplate.update(
+                "UPDATE incident_session SET status = ? WHERE thread_id = ?",
+                status, threadId);
+    }
+
+    public void updateWaitingApproval(
+            String threadId,
+            String rootCauseCategory,
+            Object rootCauseReport,
+            int totalSteps,
+            int totalTokens,
+            long totalLatencyMs
+    ) {
+        String sql = """
+                UPDATE incident_session
+                SET status = 'WAITING_APPROVAL',
+                    root_cause_category = ?,
+                    root_cause_report = ?,
+                    total_steps = ?,
+                    total_tokens = ?,
+                    total_latency_ms = ?
+                WHERE thread_id = ?
+                """;
+        jdbcTemplate.update(sql,
+                rootCauseCategory,
+                toJsonOrNull(rootCauseReport),
+                totalSteps,
+                totalTokens,
+                totalLatencyMs,
+                threadId);
+    }
+
+    public void completeWithVerification(
+            String threadId,
+            String status,
+            String verificationVerdict,
+            Object verificationDetail,
+            int totalTokens,
+            long totalLatencyMs
+    ) {
+        String sql = """
+                UPDATE incident_session
+                SET status = ?,
+                    verification_verdict = ?,
+                    verification_detail = ?,
+                    total_tokens = ?,
+                    total_latency_ms = ?
+                WHERE thread_id = ?
+                """;
+        jdbcTemplate.update(sql,
+                status,
+                verificationVerdict,
+                toJsonOrNull(verificationDetail),
+                totalTokens,
+                totalLatencyMs,
+                threadId);
+    }
+
     public void appendStepTrace(String threadId, int eventSeq, IncidentEvent event) {
         String sql = """
                 INSERT INTO agent_step_trace

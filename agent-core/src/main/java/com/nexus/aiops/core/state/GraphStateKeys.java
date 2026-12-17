@@ -36,4 +36,9 @@ public final class GraphStateKeys {
     public static final String CALLED_TOOL_FINGERPRINTS = "calledToolFingerprints";
 
     public static final String ROOT_CAUSE_REPORT = "rootCauseReport";
+
+    // Human-in-the-loop approval, controlled execution & verification
+    public static final String APPROVAL_TICKET = "approvalTicket";
+    public static final String OPS_EXECUTION_RESULT = "opsExecutionResult";
+    public static final String VERIFICATION_RESULT = "verificationResult";
 }

@@ -201,9 +201,9 @@ nexus-aiops-agent/
 - [x] 完成 `standalone` 直连模式与 `gateway`（对接项目一 `aegis-llm-gateway` `fast-chat` / `reasoning-pro` + 追踪 Header 透传）双模式联调
 
 ### Week 7：Human-in-the-loop 闭环复检、上下文工程与前端工作台
-- [ ] 实现高危动作 Graph `Interrupt` + Redis Checkpoint 持久化 + 分布式审批锁 + 单次 HMAC `approvalToken` 签发 + `OpsExecuteNode` & `VerifyNode` 自动探活复检
-- [ ] 落地三级上下文压缩、单专家 4 步/全局 16 步熔断、重复调用指纹阻断与 `SummaryNode` JSON Schema 2 次自修复重试
-- [ ] 构建 `agent-web`（Vue 3 + Element Plus + Tailwind CSS）：支持一键故障演练、并行排查步骤流可视化、参数可编辑审批弹窗与闭环对比报告
+- [x] 实现高危动作 Graph `Interrupt` + Redis Checkpoint 持久化 + 分布式审批锁 + 单次 HMAC `approvalToken` 签发 + `OpsExecuteNode` & `VerifyNode` 自动探活复检
+- [x] 落地三级上下文压缩、单专家 4 步/全局 16 步熔断、重复调用指纹阻断与 `SummaryNode` JSON Schema 2 次自修复重试
+- [x] 构建 `agent-web`（Vue 3 + Element Plus + Tailwind CSS）：支持一键故障演练、并行排查步骤流可视化、参数可编辑审批弹窗与闭环对比报告
 
 ### Week 8：双轨自动化评测与消融实验迭代
 - [ ] 构造 40 条覆盖单根因、复合故障、强噪音干扰与网关联动的离线快照评测集

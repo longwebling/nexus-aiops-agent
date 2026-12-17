@@ -3,7 +3,6 @@ package com.nexus.aiops.core.state;
 import com.alibaba.cloud.ai.graph.KeyStrategy;
 import com.alibaba.cloud.ai.graph.OverAllState;
 import com.alibaba.cloud.ai.graph.OverAllStateFactory;
-import com.alibaba.cloud.ai.graph.state.strategy.AppendStrategy;
 import com.alibaba.cloud.ai.graph.state.strategy.ReplaceStrategy;
 
 import java.util.LinkedHashMap;
@@ -39,13 +38,15 @@ public final class NexusStateFactory {
         strategies.put(GraphStateKeys.TRIAGE_DECISION, replace);
         strategies.put(GraphStateKeys.MERGED_EVIDENCE_BUNDLE, replace);
         strategies.put(GraphStateKeys.ROOT_CAUSE_REPORT, replace);
+        strategies.put(GraphStateKeys.APPROVAL_TICKET, replace);
+        strategies.put(GraphStateKeys.OPS_EXECUTION_RESULT, replace);
+        strategies.put(GraphStateKeys.VERIFICATION_RESULT, replace);
 
-        // Isolated per-specialist evidence lists & stats (Fan-out / Fan-in safe)
-        AppendStrategy append = new AppendStrategy();
-        strategies.put(GraphStateKeys.LOG_EVIDENCES, append);
-        strategies.put(GraphStateKeys.SQL_EVIDENCES, append);
-        strategies.put(GraphStateKeys.GIT_EVIDENCES, append);
-        strategies.put(GraphStateKeys.METRICS_EVIDENCES, append);
+        // Isolated per-specialist evidence slots & stats (ReplaceStrategy prevents duplicate entries on checkpoint resume)
+        strategies.put(GraphStateKeys.LOG_EVIDENCES, replace);
+        strategies.put(GraphStateKeys.SQL_EVIDENCES, replace);
+        strategies.put(GraphStateKeys.GIT_EVIDENCES, replace);
+        strategies.put(GraphStateKeys.METRICS_EVIDENCES, replace);
 
         strategies.put(GraphStateKeys.LOG_RUN_STATS, replace);
         strategies.put(GraphStateKeys.SQL_RUN_STATS, replace);
