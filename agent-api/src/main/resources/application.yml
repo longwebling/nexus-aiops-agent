@@ -4,6 +4,8 @@ server:
 spring:
   application:
     name: agent-api
+  config:
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
   profiles:
     default: gateway
   threads:
@@ -19,9 +21,37 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:16379}
   ai:
-    openai:
-      base-url: ${AEGIS_GATEWAY_BASE_URL:http://localhost:8080/v1}
-      api-key: ${AEGIS_GATEWAY_API_KEY:ag-nexus-internal-key}
+    model:
+      chat: none
+      embedding: none
+      image: none
+      moderation: none
+      audio:
+        speech: none
+        transcription: none
+    mcp:
+      client:
+        enabled: false
+
+nexus:
+  llm:
+    base-url: ${AEGIS_GATEWAY_BASE_URL:http://localhost:8080/v1}
+    api-key: ${AEGIS_GATEWAY_API_KEY:ag-nexus-internal-key}
+    fast-chat-model: fast-chat
+    reasoning-pro-model: reasoning-pro
+    fast-temperature: 0.1
+    reasoning-temperature: 0.2
+    fast-timeout-seconds: 30
+    reasoning-timeout-seconds: 90
+  mcp:
+    servers:
+      log-url: ${MCP_LOG_SERVER_URL:http://localhost:8091}
+      mysql-url: ${MCP_MYSQL_SERVER_URL:http://localhost:8092}
+      git-url: ${MCP_GIT_SERVER_URL:http://localhost:8093}
+      metrics-url: ${MCP_METRICS_SERVER_URL:http://localhost:8094}
+      request-timeout-seconds: 15
+  target:
+    base-url: ${TARGET_SERVICE_BASE_URL:http://localhost:8082}
 
 management:
   endpoints:
@@ -37,7 +67,10 @@ spring:
   config:
     activate:
       on-profile: standalone
-  ai:
-    openai:
-      base-url: ${STANDALONE_LLM_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
-      api-key: ${STANDALONE_LLM_API_KEY:placeholder-key}
+
+nexus:
+  llm:
+    base-url: ${STANDALONE_LLM_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+    api-key: ${STANDALONE_LLM_API_KEY:}
+    fast-chat-model: ${STANDALONE_FAST_MODEL:qwen-plus}
+    reasoning-pro-model: ${STANDALONE_REASONING_MODEL:qwen-max}

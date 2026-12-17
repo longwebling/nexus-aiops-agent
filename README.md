@@ -196,9 +196,9 @@ nexus-aiops-agent/
 - [x] 完成 `mcp-common`、4 个只读诊断 MCP（`8091`~`8094`）及高危 `mcp-ops-server`（`8095`），通过 MCP Inspector 与集成测试验证全部 **17 个工具**动态发现与安全拦截
 
 ### Week 6：Multi-Agent 动态并行图编排与双模网关对接
-- [ ] 实现 `NexusGraphState`、隔离槽位并发合并 Reducer 与 `Triage → 动态 1~4 路专家并行 → EvidenceMerge → Summary` 核心工作流
-- [ ] 打通 `agent-api` 的手动提问、Alertmanager Webhook 防抖接警及 11 类 SSE 实时事件流推送（含 `Last-Event-ID` 续传）
-- [ ] 完成 `standalone` 直连模式与 `gateway`（对接项目一 `aegis-llm-gateway` `fast-chat` / `reasoning-pro` + 追踪 Header 透传）双模式联调
+- [x] 实现 `NexusGraphState`、隔离槽位并发合并 Reducer 与 `Triage → 动态 1~4 路专家并行 → EvidenceMerge → Summary` 核心工作流
+- [x] 打通 `agent-api` 的手动提问、Alertmanager Webhook 防抖接警及 11 类 SSE 实时事件流推送（含 `Last-Event-ID` 续传）
+- [x] 完成 `standalone` 直连模式与 `gateway`（对接项目一 `aegis-llm-gateway` `fast-chat` / `reasoning-pro` + 追踪 Header 透传）双模式联调
 
 ### Week 7：Human-in-the-loop 闭环复检、上下文工程与前端工作台
 - [ ] 实现高危动作 Graph `Interrupt` + Redis Checkpoint 持久化 + 分布式审批锁 + 单次 HMAC `approvalToken` 签发 + `OpsExecuteNode` & `VerifyNode` 自动探活复检
