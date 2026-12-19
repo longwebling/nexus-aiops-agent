@@ -1,0 +1,177 @@
+html.dark {
+  --el-color-primary: var(--c-brand);
+  --el-color-primary-light-3: #60A5FA;
+  --el-color-primary-light-5: #93C5FD;
+  --el-color-primary-light-7: #2563EB;
+  --el-color-primary-light-8: rgba(59, 130, 246, 0.2);
+  --el-color-primary-light-9: var(--c-brand-soft);
+  --el-color-primary-dark-2: #2563EB;
+
+  --el-color-success: var(--c-success);
+  --el-color-success-light-9: var(--c-success-soft);
+  --el-color-warning: var(--c-warning);
+  --el-color-warning-light-9: var(--c-warning-soft);
+  --el-color-danger: var(--c-danger);
+  --el-color-danger-light-9: var(--c-danger-soft);
+  --el-color-info: var(--c-text-2);
+
+  --el-bg-color: var(--c-surface);
+  --el-bg-color-page: var(--c-canvas);
+  --el-bg-color-overlay: var(--c-surface-2);
+
+  --el-border-color: var(--c-border);
+  --el-border-color-light: var(--c-border);
+  --el-border-color-lighter: var(--c-border);
+  --el-border-color-hover: var(--c-border-strong);
+
+  --el-text-color-primary: var(--c-text-1);
+  --el-text-color-regular: var(--c-text-1);
+  --el-text-color-secondary: var(--c-text-2);
+  --el-text-color-placeholder: var(--c-text-3);
+  --el-text-color-disabled: var(--c-text-3);
+
+  --el-fill-color-blank: var(--c-surface);
+  --el-fill-color-light: var(--c-surface-2);
+  --el-fill-color: var(--c-surface-2);
+  --el-fill-color-darker: var(--c-border);
+
+  --el-border-radius-base: 6px;
+  --el-font-size-base: 14px;
+}
+
+.el-drawer {
+  background-color: var(--c-surface) !important;
+  border-left: 1px solid var(--c-border);
+}
+
+.el-drawer__header {
+  margin-bottom: 0;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--c-border);
+  color: var(--c-text-1);
+}
+
+.el-drawer__body {
+  padding: 24px;
+}
+
+.el-dialog {
+  background-color: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+}
+
+.el-dialog__header {
+  padding: 20px 24px 16px;
+  margin-right: 0;
+  border-bottom: 1px solid var(--c-border);
+}
+
+.el-dialog__title {
+  color: var(--c-text-1);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.el-dialog__body {
+  padding: 20px 24px;
+}
+
+.el-dialog__footer {
+  padding: 16px 24px;
+  border-top: 1px solid var(--c-border);
+}
+
+.el-table {
+  --el-table-bg-color: var(--c-surface);
+  --el-table-tr-bg-color: var(--c-surface);
+  --el-table-header-bg-color: var(--c-surface);
+  --el-table-header-text-color: var(--c-text-2);
+  --el-table-row-hover-bg-color: var(--c-surface-2);
+  --el-table-border-color: var(--c-border);
+  --el-table-text-color: var(--c-text-1);
+  --el-table-expanded-cell-bg-color: var(--c-canvas);
+  font-size: 13px;
+}
+
+.el-table th.el-table__cell {
+  font-weight: 500;
+  font-size: 12px;
+  padding: 12px 0;
+}
+
+.el-table td.el-table__cell {
+  padding: 12px 0;
+}
+
+.el-table--enable-row-hover .el-table__body tr:hover > td.el-table__cell {
+  background-color: var(--c-surface-2);
+}
+
+.el-tabs__header {
+  margin-bottom: 20px;
+}
+
+.el-tabs__nav-wrap::after {
+  background-color: var(--c-border);
+  height: 1px;
+}
+
+.el-tabs__item {
+  color: var(--c-text-2);
+  font-size: 14px;
+  font-weight: 500;
+  height: 44px;
+  line-height: 44px;
+}
+
+.el-tabs__item:hover {
+  color: var(--c-text-1);
+}
+
+.el-tabs__item.is-active {
+  color: var(--c-text-1);
+  font-weight: 600;
+}
+
+.el-tabs__active-bar {
+  background-color: var(--c-brand);
+  height: 2px;
+}
+
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  background-color: var(--c-canvas) !important;
+  box-shadow: 0 0 0 1px var(--c-border-strong) inset !important;
+}
+
+.el-input__wrapper:hover,
+.el-textarea__inner:hover,
+.el-select__wrapper:hover {
+  box-shadow: 0 0 0 1px var(--c-text-3) inset !important;
+}
+
+.el-input__wrapper.is-focus,
+.el-textarea__inner:focus,
+.el-select__wrapper.is-focused {
+  box-shadow: 0 0 0 1px var(--c-brand) inset !important;
+}
+
+.el-popper.is-light,
+.el-select-dropdown,
+.el-popover.el-popper {
+  background-color: var(--c-surface-2) !important;
+  border-color: var(--c-border-strong) !important;
+  color: var(--c-text-1);
+}
+
+.el-message-box {
+  background-color: var(--c-surface);
+  border: 1px solid var(--c-border);
+  border-radius: 8px;
+}
+
+.el-alert {
+  border-radius: 6px;
+}

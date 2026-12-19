@@ -10,6 +10,7 @@ import type {
   InvestigateRequest,
   InvestigationStartResponse
 } from '@/types/incident'
+import type { EvalReportDetail, EvalReportPagedResponse } from '@/types/eval'
 
 export class ApiRequestError extends Error {
   readonly status: number
@@ -130,6 +131,31 @@ export const apiClient = {
       {
         method: 'POST',
         body: JSON.stringify(req)
+      }
+    )
+  },
+
+  listEvalReports(params: {
+    variant?: string
+    evalMode?: string
+    page?: number
+    size?: number
+  }): Promise<EvalReportPagedResponse> {
+    const query = new URLSearchParams()
+    if (params.variant) query.set('variant', params.variant)
+    if (params.evalMode) query.set('evalMode', params.evalMode)
+    query.set('page', String(params.page ?? 0))
+    query.set('size', String(params.size ?? 20))
+    return requestJson<EvalReportPagedResponse>(`/api/v1/eval/reports?${query.toString()}`, {
+      method: 'GET'
+    })
+  },
+
+  getEvalReportDetail(runBatchId: string): Promise<EvalReportDetail> {
+    return requestJson<EvalReportDetail>(
+      `/api/v1/eval/reports/${encodeURIComponent(runBatchId)}`,
+      {
+        method: 'GET'
       }
     )
   }

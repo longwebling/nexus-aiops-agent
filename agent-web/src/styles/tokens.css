@@ -1,0 +1,27 @@
+:root,
+html.dark {
+  color-scheme: dark;
+
+  --c-canvas: #0B0D12;
+  --c-surface: #12151C;
+  --c-surface-2: #181C25;
+
+  --c-border: #232833;
+  --c-border-strong: #323846;
+
+  --c-text-1: #E6E8EC;
+  --c-text-2: #9AA3B2;
+  --c-text-3: #646B78;
+
+  --c-brand: #3B82F6;
+  --c-brand-soft: rgba(59, 130, 246, 0.12);
+
+  --c-success: #22C55E;
+  --c-success-soft: rgba(34, 197, 94, 0.12);
+
+  --c-warning: #F59E0B;
+  --c-warning-soft: rgba(245, 158, 11, 0.12);
+
+  --c-danger: #EF4444;
+  --c-danger-soft: rgba(239, 68, 68, 0.12);
+}

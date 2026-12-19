@@ -22,7 +22,10 @@ export function formatTimeOnly(value?: string | null): string {
 export function formatDurationMs(ms?: number | null): string {
   if (ms === null || ms === undefined || Number.isNaN(ms)) return '—'
   if (ms < 1000) return `${Math.round(ms)} ms`
-  return `${(ms / 1000).toFixed(2)} s`
+  if (ms < 60000) return `${(ms / 1000).toFixed(1)} s`
+  const mins = Math.floor(ms / 60000)
+  const secs = Math.round((ms % 60000) / 1000)
+  return `${mins}m ${secs}s`
 }
 
 export function formatJson(val: unknown): string {
@@ -41,59 +44,38 @@ export function formatJson(val: unknown): string {
   }
 }
 
-export function sessionStatusTagType(
-  status?: string | null
-): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
-  switch (status) {
-    case 'RUNNING':
-      return 'primary'
-    case 'WAITING_APPROVAL':
-      return 'warning'
-    case 'EXECUTING_OPS':
-    case 'VERIFYING':
-      return 'primary'
-    case 'COMPLETED':
-      return 'success'
-    case 'FAILED':
-      return 'danger'
-    default:
-      return 'info'
-  }
+export function formatPercent(val?: number | null): string {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return '—'
+  const num = Number(val)
+  const pct = num <= 1 ? num * 100 : num
+  return `${Math.round(pct)}%`
 }
 
-export function verdictTagType(
-  verdict?: string | null
-): 'primary' | 'success' | 'warning' | 'danger' | 'info' {
-  switch (verdict) {
-    case 'VERIFIED_RECOVERED':
-      return 'success'
-    case 'PARTIALLY_RECOVERED':
-      return 'warning'
-    case 'STILL_ABNORMAL':
-      return 'danger'
-    case 'SKIPPED':
-    default:
-      return 'info'
-  }
+export function toPercentNumber(val?: number | null): number {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return 0
+  const num = Number(val)
+  const pct = num <= 1 ? num * 100 : num
+  return Math.max(0, Math.min(100, Math.round(pct)))
 }
 
-export function categoryLabel(category?: string | null): string {
-  switch (category) {
-    case 'SLOW_SQL':
-      return 'SLOW_SQL · 慢 SQL'
-    case 'CODE_BUG_COMMIT':
-      return 'CODE_BUG_COMMIT · 代码缺陷'
-    case 'THREAD_POOL_EXHAUSTION':
-      return 'THREAD_POOL_EXHAUSTION · 线程池耗尽'
-    case 'BAD_CONFIG':
-      return 'BAD_CONFIG · 错误配置'
-    case 'LLM_GATEWAY_FAULT':
-      return 'LLM_GATEWAY_FAULT · AI 网关故障'
-    case 'COMPOUND_FAULT':
-      return 'COMPOUND_FAULT · 复合故障'
-    case 'UNKNOWN':
-      return 'UNKNOWN · 未知根因'
-    default:
-      return category || '待归因'
-  }
+export function formatTokens(tokens?: number | null): string {
+  if (tokens === null || tokens === undefined || Number.isNaN(tokens)) return '—'
+  if (tokens >= 1000) return `${(tokens / 1000).toFixed(1)}k`
+  return String(Math.round(tokens))
+}
+
+export function formatRelative(iso?: string | null): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  const diffSec = Math.floor((Date.now() - d.getTime()) / 1000)
+  if (diffSec < 0) return formatTimestamp(iso)
+  if (diffSec < 60) return '刚刚'
+  const diffMin = Math.floor(diffSec / 60)
+  if (diffMin < 60) return `${diffMin} 分钟前`
+  const diffHour = Math.floor(diffMin / 60)
+  if (diffHour < 24) return `${diffHour} 小时前`
+  const diffDay = Math.floor(diffHour / 24)
+  if (diffDay < 7) return `${diffDay} 天前`
+  return formatTimestamp(iso)
 }
