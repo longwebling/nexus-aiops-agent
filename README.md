@@ -206,8 +206,8 @@ nexus-aiops-agent/
 - [x] 构建 `agent-web`（Vue 3 + Element Plus + Tailwind CSS）：支持一键故障演练、并行排查步骤流可视化、参数可编辑审批弹窗与闭环对比报告
 
 ### Week 8：双轨自动化评测与消融实验迭代
-- [ ] 构造 40 条覆盖单根因、复合故障、强噪音干扰与网关联动的离线快照评测集
-- [ ] 完成 `agent-eval` 离线回放与 5 条在线靶机 E2E 冒烟跑批，产出 `单/多 Agent` 与 `上下文压缩前后` 量化消融对比报告
+- [x] 构造 40 条覆盖单根因、复合故障、强噪音干扰与网关联动的离线快照评测集
+- [x] 完成 `agent-eval` 离线回放与 5 条在线靶机 E2E 冒烟跑批，产出 `单/多 Agent` 与 `上下文压缩前后` 量化消融对比报告
 
 ### Week 9 ~ Week 10：双项目全栈联调、演示交付与面试收尾
 - [ ] 编写 `deploy/docker-compose.full.yml` 一键拉起 `aegis-llm-gateway` + `nexus-aiops-agent` 全栈环境，验证跨项目故障（`SCENARIO_05`）与网关成本追踪看板

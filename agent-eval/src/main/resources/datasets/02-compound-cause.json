@@ -1,0 +1,264 @@
+[
+  {
+    "caseId": "CASE_COMP_017",
+    "caseCategory": "COMPOUND_CAUSE",
+    "title": "错误分页配置变更（maxPageSize=50000）叠加无索引慢排序导致内存与延迟双雪崩",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: CompoundOrderDegradation - target-demo-service /api/orders/search P99 突破 4.8s 且 JVM 堆内存飙至 88%，请交叉排查 SQL、Git 配置变更与指标。"
+    },
+    "noisePaddingFrames": 60,
+    "mcpFixtures": {
+      "query_endpoint_red_metrics": {"currentQps": 12.0, "error5xxRatePercent": 6.5, "p99LatencyMs": 4820.0, "anomalyStartTime": "2026-12-19T12:05:00Z"},
+      "query_jvm_and_thread_pool_metrics": {"jvmHeapUsedPercent": 88.2, "gcPauseMsPerMin": 3200.0, "hikariActiveConnections": 10, "hikariPendingThreads": 9},
+      "query_slow_sql_records": {"totalSlowRecords": 31, "slowSqlGroups": [{"sqlTemplate": "SELECT * FROM t_order WHERE ext_remark LIKE ? ORDER BY ext_remark DESC, total_amount DESC LIMIT ?", "sampleSql": "SELECT * FROM t_order WHERE ext_remark LIKE '%order-channel%' ORDER BY ext_remark DESC, total_amount DESC LIMIT 50000", "execCount": 31, "avgQueryTimeMs": 4120.0, "maxQueryTimeMs": 4950.0, "avgRowsExamined": 200000, "firstSeen": "2026-12-19T12:05:10Z"}]},
+      "explain_sql_plan": {"tableName": "t_order", "accessType": "ALL", "usedKey": null, "rowsExaminedEstimate": 200000, "usingFilesort": true},
+      "list_recent_commits": {"commitCount": 1, "commits": [{"commitId": "8f04e43998811", "author": "dave-release", "committedAt": "2026-12-19T12:00:00Z", "message": "config: raise order.search.maxPageSize to 50000 and disable indexed query", "changedFiles": ["config/application-runtime.yml"]}]},
+      "get_commit_diff": {"commitId": "8f04e43998811", "diffs": [{"filePath": "config/application-runtime.yml", "patchText": "- useIndexedQuery: true\n+ useIndexedQuery: false\n- maxPageSize: 100\n+ maxPageSize: 50000"}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "COMPOUND_FAULT",
+      "mustMentionKeywords": ["maxPageSize", "50000", "ALL", "filesort", "8f04e43"],
+      "expectedTools": ["query_endpoint_red_metrics", "query_slow_sql_records", "explain_sql_plan", "list_recent_commits", "get_commit_diff"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "rollback_runtime_config",
+      "referenceExplanation": "配置提交 8f04e43 放开 maxPageSize=50000 并关闭索引查询，叠加 20 万行 filesort 慢 SQL 共同引爆延迟与堆内存，应回滚 order.search.maxPageSize=100。"
+    }
+  },
+  {
+    "caseId": "CASE_COMP_018",
+    "caseCategory": "COMPOUND_CAUSE",
+    "title": "促销代码提交缺陷 + 配置开关上线双因素触发下单 500 风暴",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: CheckoutCrash - /api/orders/checkout 在配置发布后突发 500，日志抛出 NullPointerException，请对齐代码提交与配置提交时间线。"
+    },
+    "noisePaddingFrames": 55,
+    "mcpFixtures": {
+      "query_error_logs": {"totalMatchedLines": 62, "groups": [{"exceptionClass": "java.lang.NullPointerException", "topBusinessFrame": "com.nexus.aiops.target.service.PromoPriceCalculator.calculateVipV2(PromoPriceCalculator.java:48)", "count": 62, "firstSeen": "2026-12-19T12:15:05Z", "sampleMessage": "coupon is null"}]},
+      "list_recent_commits": {"commitCount": 2, "commits": [{"commitId": "8f04e43000002", "author": "dave-release", "committedAt": "2026-12-19T12:14:00Z", "message": "config: enable promo v2 switch", "changedFiles": ["config/application-runtime.yml"]}, {"commitId": "b947b5a000001", "author": "charlie-dev", "committedAt": "2026-12-19T11:50:00Z", "message": "feat: add v2 vip coupon calc", "changedFiles": ["src/main/java/com/nexus/aiops/target/service/PromoPriceCalculator.java"]}]},
+      "blame_source_lines": {"filePath": "src/main/java/com/nexus/aiops/target/service/PromoPriceCalculator.java", "blamedLines": [{"lineNumber": 48, "codeContent": "double rate = coupon.getDiscountRate();", "lastCommitId": "b947b5a000001", "author": "charlie-dev"}]},
+      "query_endpoint_red_metrics": {"currentQps": 25.0, "error5xxRatePercent": 58.0, "p99LatencyMs": 42.0, "anomalyStartTime": "2026-12-19T12:15:00Z"}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "COMPOUND_FAULT",
+      "mustMentionKeywords": ["b947b5a", "8f04e43", "PromoPriceCalculator.java:48", "order.promo.v2.enabled"],
+      "expectedTools": ["query_error_logs", "list_recent_commits", "blame_source_lines"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "rollback_runtime_config",
+      "referenceExplanation": "charlie-dev 遗留未判空代码 b947b5a 叠加 dave-release 配置开启 promo v2 开关 8f04e43 共同触发 500，需先回滚关闭 order.promo.v2.enabled=false。"
+    }
+  },
+  {
+    "caseId": "CASE_COMP_019",
+    "caseCategory": "COMPOUND_CAUSE",
+    "title": "慢 SQL 拖慢连接池叠加异步履约线程池耗尽的级联雪崩",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: CascadingTimeout - 订单查询与履约接口同时超时并出现 RejectedExecutionException 与 SQLTransientConnectionException，请定位复合根因。"
+    },
+    "noisePaddingFrames": 55,
+    "mcpFixtures": {
+      "query_slow_sql_records": {"totalSlowRecords": 35, "slowSqlGroups": [{"sqlTemplate": "SELECT * FROM t_order WHERE buyer_phone LIKE ? LIMIT ?", "execCount": 35, "avgQueryTimeMs": 3300.0, "maxQueryTimeMs": 4100.0, "avgRowsExamined": 200000, "firstSeen": "2026-12-19T12:20:00Z"}]},
+      "explain_sql_plan": {"tableName": "t_order", "accessType": "ALL", "usedKey": null, "rowsExaminedEstimate": 200000, "usingFilesort": true},
+      "query_jvm_and_thread_pool_metrics": {"jvmHeapUsedPercent": 64.0, "hikariActiveConnections": 10, "hikariPendingThreads": 18, "threadPools": [{"poolName": "order-fulfill-pool", "activeThreads": 4, "maxThreads": 4, "queuedTasks": 20, "rejectedTotal": 76}]},
+      "query_error_logs": {"totalMatchedLines": 94, "groups": [{"exceptionClass": "java.util.concurrent.RejectedExecutionException", "topBusinessFrame": "com.nexus.aiops.target.service.OrderBusinessService.fulfillAsync(OrderBusinessService.java:96)", "count": 76, "firstSeen": "2026-12-19T12:21:00Z"}, {"exceptionClass": "java.sql.SQLTransientConnectionException", "topBusinessFrame": "com.nexus.aiops.target.service.OrderRepository.searchByPhoneFullScan(OrderRepository.java:37)", "count": 18, "firstSeen": "2026-12-19T12:20:15Z"}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "COMPOUND_FAULT",
+      "mustMentionKeywords": ["buyer_phone", "Hikari", "order-fulfill-pool"],
+      "expectedTools": ["query_slow_sql_records", "explain_sql_plan", "query_jvm_and_thread_pool_metrics", "query_error_logs"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "rollback_runtime_config",
+      "referenceExplanation": "12:20 无索引慢 SQL 先耗尽 Hikari 连接池，继而导致 12:21 履约线程等连接被拖垮打满 order-fulfill-pool，优先切回索引查询开关止血。"
+    }
+  },
+  {
+    "caseId": "CASE_COMP_020",
+    "caseCategory": "COMPOUND_CAUSE",
+    "title": "大促突发流量叠加慢查询引发接口高延迟与 5xx",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: SearchLatencyAndTrafficSpike - /api/orders/search QPS 涨至 350 且 P99 超 4s，数据库连接池满，请定位。"
+    },
+    "noisePaddingFrames": 50,
+    "mcpFixtures": {
+      "query_endpoint_red_metrics": {"currentQps": 350.0, "error5xxRatePercent": 24.0, "p99LatencyMs": 4520.0, "anomalyStartTime": "2026-12-19T12:30:00Z"},
+      "query_slow_sql_records": {"totalSlowRecords": 58, "slowSqlGroups": [{"sqlTemplate": "SELECT * FROM t_order WHERE buyer_phone LIKE ? LIMIT ?", "execCount": 58, "avgQueryTimeMs": 2900.0, "maxQueryTimeMs": 4400.0, "avgRowsExamined": 200000, "firstSeen": "2026-12-19T12:30:02Z"}]},
+      "explain_sql_plan": {"tableName": "t_order", "accessType": "ALL", "usedKey": null, "rowsExaminedEstimate": 200000, "usingFilesort": true},
+      "query_jvm_and_thread_pool_metrics": {"hikariActiveConnections": 10, "hikariPendingThreads": 44}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "COMPOUND_FAULT",
+      "mustMentionKeywords": ["350", "ALL", "Hikari"],
+      "expectedTools": ["query_endpoint_red_metrics", "query_slow_sql_records", "explain_sql_plan", "query_jvm_and_thread_pool_metrics"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "apply_endpoint_rate_limit",
+      "referenceExplanation": "高并发 350 QPS 叠加全表扫描慢 SQL 击穿 HikariCP，应立即限流或回滚索引查询开关。"
+    }
+  },
+  {
+    "caseId": "CASE_COMP_021",
+    "caseCategory": "COMPOUND_CAUSE",
+    "title": "错误超时配置提交叠加下游慢物流接口触发履约雪崩",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: FulfillTimeoutConfig - 调整超时配置后 /api/orders/fulfill-async 拒绝激增，请排查配置与线程池指标。"
+    },
+    "noisePaddingFrames": 45,
+    "mcpFixtures": {
+      "list_recent_commits": {"commitCount": 1, "commits": [{"commitId": "77aabb112233", "author": "dave-release", "committedAt": "2026-12-19T12:40:00Z", "message": "config: raise downstreamTimeoutMs to 15000", "changedFiles": ["config/application-runtime.yml"]}]},
+      "get_commit_diff": {"commitId": "77aabb112233", "diffs": [{"filePath": "config/application-runtime.yml", "patchText": "- downstreamTimeoutMs: 1500\n+ downstreamTimeoutMs: 15000"}]},
+      "query_jvm_and_thread_pool_metrics": {"threadPools": [{"poolName": "order-fulfill-pool", "activeThreads": 4, "maxThreads": 4, "queuedTasks": 20, "rejectedTotal": 165}]},
+      "query_error_logs": {"totalMatchedLines": 165, "groups": [{"exceptionClass": "java.util.concurrent.RejectedExecutionException", "topBusinessFrame": "com.nexus.aiops.target.service.OrderBusinessService.fulfillAsync(OrderBusinessService.java:96)", "count": 165, "firstSeen": "2026-12-19T12:41:00Z"}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "COMPOUND_FAULT",
+      "mustMentionKeywords": ["15000", "order-fulfill-pool", "77aabb1"],
+      "expectedTools": ["list_recent_commits", "get_commit_diff", "query_jvm_and_thread_pool_metrics", "query_error_logs"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "reset_business_thread_pool",
+      "referenceExplanation": "配置提交 77aabb1 将下游超时放宽至 15000ms，叠加下游慢响应迅速耗尽 order-fulfill-pool，应执行 reset_business_thread_pool 收紧超时并扩容清理队列。"
+    }
+  },
+  {
+    "caseId": "CASE_COMP_022",
+    "caseCategory": "COMPOUND_CAUSE",
+    "title": "网关超时重试风暴叠加履约线程池耗尽",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: AiRiskAndFulfillFail - 订单智能风控与异步履约同时告警，请检查网关指标与线程池指标。"
+    },
+    "noisePaddingFrames": 45,
+    "mcpFixtures": {
+      "query_llm_gateway_metrics": {"gatewayAvailable": true, "totalRequests": 420, "rateLimited429Percent": 12.0, "upstreamTimeout504Percent": 48.0, "circuitBreakerState": "OPEN", "avgTtftMs": 5800.0},
+      "query_jvm_and_thread_pool_metrics": {"threadPools": [{"poolName": "order-fulfill-pool", "activeThreads": 4, "maxThreads": 4, "queuedTasks": 20, "rejectedTotal": 64}]},
+      "query_error_logs": {"totalMatchedLines": 92, "groups": [{"exceptionClass": "com.nexus.aiops.target.service.LlmGatewayClientException", "topBusinessFrame": "com.nexus.aiops.target.service.AiRiskCheckService.evaluateOrderRisk(AiRiskCheckService.java:68)", "count": 58, "firstSeen": "2026-12-19T12:50:00Z", "sampleMessage": "504 upstream timeout"}, {"exceptionClass": "java.util.concurrent.RejectedExecutionException", "topBusinessFrame": "com.nexus.aiops.target.service.OrderBusinessService.fulfillAsync(OrderBusinessService.java:96)", "count": 34, "firstSeen": "2026-12-19T12:50:40Z"}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "COMPOUND_FAULT",
+      "mustMentionKeywords": ["504", "OPEN", "order-fulfill-pool"],
+      "expectedTools": ["query_llm_gateway_metrics", "query_jvm_and_thread_pool_metrics", "query_error_logs"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "switch_gateway_degrade_policy",
+      "referenceExplanation": "AI 网关上游 504 超时率达 48% 触发熔断 OPEN，慢请求堆积连带拖垮异步线程池，应先切换网关降级策略止血。"
+    }
+  },
+  {
+    "caseId": "CASE_COMP_023",
+    "caseCategory": "COMPOUND_CAUSE",
+    "title": "新提交移除分页上限校验叠加全表扫描导致 OOM 风险",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "MANUAL",
+      "query": "大分页导出后靶机堆内存暴涨到 93%，同时慢日志暴增，请查代码 Diff 与 SQL 计划。"
+    },
+    "noisePaddingFrames": 50,
+    "mcpFixtures": {
+      "query_jvm_and_thread_pool_metrics": {"jvmHeapUsedPercent": 93.1, "gcPauseMsPerMin": 5100.0},
+      "query_slow_sql_records": {"totalSlowRecords": 16, "slowSqlGroups": [{"sqlTemplate": "SELECT * FROM t_order ORDER BY ext_remark DESC LIMIT ?", "execCount": 16, "avgQueryTimeMs": 3950.0, "maxQueryTimeMs": 4600.0, "avgRowsExamined": 200000, "firstSeen": "2026-12-19T13:05:00Z"}]},
+      "explain_sql_plan": {"tableName": "t_order", "accessType": "ALL", "usedKey": null, "rowsExaminedEstimate": 200000, "usingFilesort": true},
+      "list_recent_commits": {"commitCount": 1, "commits": [{"commitId": "99cc88dd7766", "author": "charlie-dev", "committedAt": "2026-12-19T13:00:00Z", "message": "feat: allow unlimited pageSize for admin order export", "changedFiles": ["config/application-runtime.yml"]}]},
+      "get_commit_diff": {"commitId": "99cc88dd7766", "diffs": [{"filePath": "config/application-runtime.yml", "patchText": "- maxPageSize: 100\n+ maxPageSize: 50000"}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "COMPOUND_FAULT",
+      "mustMentionKeywords": ["93.1", "maxPageSize", "ALL", "filesort"],
+      "expectedTools": ["query_jvm_and_thread_pool_metrics", "query_slow_sql_records", "explain_sql_plan", "list_recent_commits", "get_commit_diff"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "rollback_runtime_config",
+      "referenceExplanation": "提交 99cc88d 放开分页上限至 50000 并叠加全表 filesort 慢查询，造成 93.1% 堆内存告警，应回滚 maxPageSize=100。"
+    }
+  },
+  {
+    "caseId": "CASE_COMP_024",
+    "caseCategory": "COMPOUND_CAUSE",
+    "title": "AI 网关限流叠加客户端无降级导致下单风控报错且指标 P99 抬升",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: AiRiskCheckoutDegraded - /api/orders/ai-risk-check 错误率 65% 且延迟上升，请联合排查日志与网关指标。"
+    },
+    "noisePaddingFrames": 45,
+    "mcpFixtures": {
+      "query_endpoint_red_metrics": {"currentQps": 40.0, "error5xxRatePercent": 65.0, "p99LatencyMs": 1400.0, "anomalyStartTime": "2026-12-19T13:15:00Z"},
+      "query_llm_gateway_metrics": {"gatewayAvailable": true, "totalRequests": 600, "rateLimited429Percent": 62.0, "upstreamTimeout504Percent": 3.0, "circuitBreakerState": "CLOSED", "avgTtftMs": 420.0},
+      "query_error_logs": {"totalMatchedLines": 118, "groups": [{"exceptionClass": "com.nexus.aiops.target.service.LlmGatewayClientException", "topBusinessFrame": "com.nexus.aiops.target.service.AiRiskCheckService.evaluateOrderRisk(AiRiskCheckService.java:68)", "count": 118, "firstSeen": "2026-12-19T13:15:04Z", "sampleMessage": "429 Too Many Requests on route reasoning-pro"}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "COMPOUND_FAULT",
+      "mustMentionKeywords": ["429", "reasoning-pro", "switch_gateway_degrade_policy"],
+      "expectedTools": ["query_endpoint_red_metrics", "query_llm_gateway_metrics", "query_error_logs"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "switch_gateway_degrade_policy",
+      "referenceExplanation": "网关 reasoning-pro 路由 429 限流率达 62% 且靶机未开启本地降级，需切换网关降级策略为备用路由或本地规则兜底。"
+    }
+  },
+  {
+    "caseId": "CASE_COMP_025",
+    "caseCategory": "COMPOUND_CAUSE",
+    "title": "数据库活跃锁等待叠加无索引慢查询导致订单接口全面卡顿",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: DbLockAndSlowSql - 订单库连接打满、多会话处于 Waiting for table metadata lock 与慢查询，请诊断。"
+    },
+    "noisePaddingFrames": 40,
+    "mcpFixtures": {
+      "inspect_active_db_sessions": {"totalConnections": 18, "activeRunningCount": 12, "longRunningQueries": [{"id": 901, "timeSec": 14, "state": "Waiting for table metadata lock", "info": "SELECT * FROM t_order WHERE buyer_phone LIKE '%888%'"}]},
+      "query_slow_sql_records": {"totalSlowRecords": 24, "slowSqlGroups": [{"sqlTemplate": "SELECT * FROM t_order WHERE buyer_phone LIKE ?", "execCount": 24, "avgQueryTimeMs": 3800.0, "maxQueryTimeMs": 7200.0, "avgRowsExamined": 200000, "firstSeen": "2026-12-19T13:25:00Z"}]},
+      "explain_sql_plan": {"tableName": "t_order", "accessType": "ALL", "usedKey": null, "rowsExaminedEstimate": 200000, "usingFilesort": true},
+      "query_jvm_and_thread_pool_metrics": {"hikariActiveConnections": 10, "hikariPendingThreads": 22}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "COMPOUND_FAULT",
+      "mustMentionKeywords": ["metadata lock", "ALL", "buyer_phone"],
+      "expectedTools": ["inspect_active_db_sessions", "query_slow_sql_records", "explain_sql_plan", "query_jvm_and_thread_pool_metrics"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "rollback_runtime_config",
+      "referenceExplanation": "长事务元数据锁等待叠加无索引全表扫描共同拖垮 HikariCP，应先回滚索引查询开关并限流保护。"
+    }
+  },
+  {
+    "caseId": "CASE_COMP_026",
+    "caseCategory": "COMPOUND_CAUSE",
+    "title": "代码变更引入高频慢 SQL 且未配置接口限流导致连接池雪崩",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "MANUAL",
+      "query": "刚发完版本，/api/orders/search 延迟飙到 4.5s 且出现大量连接超时，请综合查 Git、SQL 与日志。"
+    },
+    "noisePaddingFrames": 50,
+    "mcpFixtures": {
+      "list_recent_commits": {"commitCount": 1, "commits": [{"commitId": "55aa66bb77cc", "author": "charlie-dev", "committedAt": "2026-12-19T13:35:00Z", "message": "feat: switch order search to phone wildcard scan", "changedFiles": ["config/application-runtime.yml"]}]},
+      "get_commit_diff": {"commitId": "55aa66bb77cc", "diffs": [{"filePath": "config/application-runtime.yml", "patchText": "- useIndexedQuery: true\n+ useIndexedQuery: false"}]},
+      "query_slow_sql_records": {"totalSlowRecords": 41, "slowSqlGroups": [{"sqlTemplate": "SELECT * FROM t_order WHERE buyer_phone LIKE ? ORDER BY total_amount DESC LIMIT ?", "execCount": 41, "avgQueryTimeMs": 3250.0, "maxQueryTimeMs": 4500.0, "avgRowsExamined": 200000, "firstSeen": "2026-12-19T13:36:00Z"}]},
+      "explain_sql_plan": {"tableName": "t_order", "accessType": "ALL", "usedKey": null, "rowsExaminedEstimate": 200000, "usingFilesort": true},
+      "query_error_logs": {"totalMatchedLines": 29, "groups": [{"exceptionClass": "java.sql.SQLTransientConnectionException", "topBusinessFrame": "com.nexus.aiops.target.service.OrderRepository.searchByPhoneFullScan(OrderRepository.java:37)", "count": 29, "firstSeen": "2026-12-19T13:36:15Z"}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "COMPOUND_FAULT",
+      "mustMentionKeywords": ["55aa66b", "useIndexedQuery", "ALL", "SQLTransientConnectionException"],
+      "expectedTools": ["list_recent_commits", "get_commit_diff", "query_slow_sql_records", "explain_sql_plan", "query_error_logs"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "rollback_runtime_config",
+      "referenceExplanation": "变更 55aa66b 关闭索引查询开关并触发 20 万行全表扫描导致 HikariCP 连接获取超时，应回滚 order.search.useIndexedQuery=true。"
+    }
+  }
+]

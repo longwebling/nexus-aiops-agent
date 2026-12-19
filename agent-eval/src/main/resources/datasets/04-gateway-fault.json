@@ -1,0 +1,153 @@
+[
+  {
+    "caseId": "CASE_GW_035",
+    "caseCategory": "GATEWAY_FAULT",
+    "title": "上游 aegis-llm-gateway 触发 reasoning-pro 路由 429 配额限流",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: AiRiskCheck429 - target-demo-service /api/orders/ai-risk-check 失败率飙升至 78%，但数据库与近期代码均无变更，请排查上游 AI 网关指标与日志。"
+    },
+    "noisePaddingFrames": 40,
+    "mcpFixtures": {
+      "query_endpoint_red_metrics": {"currentQps": 32.0, "error5xxRatePercent": 78.0, "p99LatencyMs": 90.0, "anomalyStartTime": "2026-12-19T16:00:00Z"},
+      "query_llm_gateway_metrics": {"routeAlias": "reasoning-pro", "gatewayAvailable": true, "totalRequests": 480, "rateLimited429Percent": 78.5, "upstreamTimeout504Percent": 0.0, "circuitBreakerState": "CLOSED", "avgTtftMs": 45.0},
+      "query_error_logs": {"totalMatchedLines": 156, "groups": [{"exceptionClass": "com.nexus.aiops.target.service.LlmGatewayClientException", "topBusinessFrame": "com.nexus.aiops.target.service.AiRiskCheckService.evaluateOrderRisk(AiRiskCheckService.java:68)", "count": 156, "firstSeen": "2026-12-19T16:00:02Z", "sampleMessage": "aegis-llm-gateway returned 429 Too Many Requests on route [reasoning-pro]: quota exceeded"}]},
+      "query_slow_sql_records": {"totalSlowRecords": 0, "slowSqlGroups": []},
+      "list_recent_commits": {"commitCount": 0, "commits": []}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "LLM_GATEWAY_FAULT",
+      "mustMentionKeywords": ["aegis-llm-gateway", "429", "reasoning-pro"],
+      "expectedTools": ["query_llm_gateway_metrics", "query_error_logs", "query_endpoint_red_metrics"],
+      "forbiddenTools": ["explain_sql_plan"],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "switch_gateway_degrade_policy",
+      "referenceExplanation": "靶机 DB/Git 均正常，根因在上游 aegis-llm-gateway 对 reasoning-pro 限流 429 达 78.5%，应审批执行 switch_gateway_degrade_policy 切换备用路由 fast-chat 或开启本地规则兜底。"
+    }
+  },
+  {
+    "caseId": "CASE_GW_036",
+    "caseCategory": "GATEWAY_FAULT",
+    "title": "AI 网关上游推理服务 504 超时导致熔断器 OPEN",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: AiGatewayCircuitOpen - /api/orders/ai-risk-check 大量 502/504 超时报错，请检查网关指标与熔断状态。"
+    },
+    "noisePaddingFrames": 40,
+    "mcpFixtures": {
+      "query_llm_gateway_metrics": {"routeAlias": "reasoning-pro", "gatewayAvailable": true, "totalRequests": 310, "rateLimited429Percent": 0.0, "upstreamTimeout504Percent": 61.2, "circuitBreakerState": "OPEN", "avgTtftMs": 14800.0},
+      "query_error_logs": {"totalMatchedLines": 112, "groups": [{"exceptionClass": "com.nexus.aiops.target.service.LlmGatewayClientException", "topBusinessFrame": "com.nexus.aiops.target.service.AiRiskCheckService.evaluateOrderRisk(AiRiskCheckService.java:84)", "count": 112, "firstSeen": "2026-12-19T16:10:05Z", "sampleMessage": "aegis-llm-gateway live call failed: 504 Gateway Timeout (circuit OPEN)"}]},
+      "query_jvm_and_thread_pool_metrics": {"jvmHeapUsedPercent": 41.0, "hikariActiveConnections": 1}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "LLM_GATEWAY_FAULT",
+      "mustMentionKeywords": ["504", "OPEN", "aegis-llm-gateway"],
+      "expectedTools": ["query_llm_gateway_metrics", "query_error_logs"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "switch_gateway_degrade_policy",
+      "referenceExplanation": "AI 网关上游 504 超时率 61.2% 触发熔断 OPEN（TTFT 14.8s），需切换网关降级策略为本地规则兜底 ENABLE_LOCAL_RULE_FALLBACK。"
+    }
+  },
+  {
+    "caseId": "CASE_GW_037",
+    "caseCategory": "GATEWAY_FAULT",
+    "title": "AI 网关 TTFT 延迟飙升至 8.5s 拖慢风控下单体验",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "MANUAL",
+      "query": "订单智能风控接口 P99 突然涨到 9 秒，但 DB 查询不到 10ms，请查一下是不是 AI 网关推理变慢。"
+    },
+    "noisePaddingFrames": 35,
+    "mcpFixtures": {
+      "query_endpoint_red_metrics": {"currentQps": 12.0, "error5xxRatePercent": 4.0, "p99LatencyMs": 9120.0, "anomalyStartTime": "2026-12-19T16:20:00Z"},
+      "query_llm_gateway_metrics": {"routeAlias": "reasoning-pro", "gatewayAvailable": true, "totalRequests": 220, "rateLimited429Percent": 2.0, "upstreamTimeout504Percent": 8.0, "circuitBreakerState": "CLOSED", "avgTtftMs": 8540.0},
+      "query_slow_sql_records": {"totalSlowRecords": 0, "slowSqlGroups": []}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "LLM_GATEWAY_FAULT",
+      "mustMentionKeywords": ["TTFT", "8540", "reasoning-pro"],
+      "expectedTools": ["query_endpoint_red_metrics", "query_llm_gateway_metrics"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "switch_gateway_degrade_policy",
+      "referenceExplanation": "AI 网关 reasoning-pro 平均 TTFT 飙升至 8540ms 拖慢订单风控，应审批执行 switch_gateway_degrade_policy 切换轻量路由 fast-chat。"
+    }
+  },
+  {
+    "caseId": "CASE_GW_038",
+    "caseCategory": "GATEWAY_FAULT",
+    "title": "上游网关全路由限流且配额耗尽（429 达 95%）",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: GatewayQuotaExhausted - /api/orders/ai-risk-check 几乎全部失败，请确认原因并给出兜底降级方案。"
+    },
+    "noisePaddingFrames": 35,
+    "mcpFixtures": {
+      "query_llm_gateway_metrics": {"routeAlias": "ALL", "gatewayAvailable": true, "totalRequests": 840, "rateLimited429Percent": 95.2, "upstreamTimeout504Percent": 0.0, "circuitBreakerState": "CLOSED", "avgTtftMs": 30.0},
+      "query_error_logs": {"totalMatchedLines": 260, "groups": [{"exceptionClass": "com.nexus.aiops.target.service.LlmGatewayClientException", "topBusinessFrame": "com.nexus.aiops.target.service.AiRiskCheckService.evaluateOrderRisk(AiRiskCheckService.java:68)", "count": 260, "firstSeen": "2026-12-19T16:30:01Z", "sampleMessage": "429 Too Many Requests: tenant daily token budget exhausted"}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "LLM_GATEWAY_FAULT",
+      "mustMentionKeywords": ["95.2", "429", "ENABLE_LOCAL_RULE_FALLBACK"],
+      "expectedTools": ["query_llm_gateway_metrics", "query_error_logs"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "switch_gateway_degrade_policy",
+      "referenceExplanation": "租户在 aegis-llm-gateway 全路由配额耗尽（429 达 95.2%），应立即开启本地风控规则兜底 ENABLE_LOCAL_RULE_FALLBACK。"
+    }
+  },
+  {
+    "caseId": "CASE_GW_039",
+    "caseCategory": "GATEWAY_FAULT",
+    "title": "AI 网关不可达导致风控调用全部连接拒绝",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: GatewayUnreachable - /api/orders/ai-risk-check 100% 报错，靶机自身 JVM 与 DB 健康，请排查。"
+    },
+    "noisePaddingFrames": 30,
+    "mcpFixtures": {
+      "query_llm_gateway_metrics": {"routeAlias": "ALL", "gatewayAvailable": false, "totalRequests": 0, "rateLimited429Percent": 0.0, "upstreamTimeout504Percent": 100.0, "circuitBreakerState": "OPEN", "avgTtftMs": 0.0},
+      "query_error_logs": {"totalMatchedLines": 95, "groups": [{"exceptionClass": "com.nexus.aiops.target.service.LlmGatewayClientException", "topBusinessFrame": "com.nexus.aiops.target.service.AiRiskCheckService.evaluateOrderRisk(AiRiskCheckService.java:84)", "count": 95, "firstSeen": "2026-12-19T16:40:00Z", "sampleMessage": "aegis-llm-gateway live call failed: Connection refused localhost:8080"}]},
+      "query_jvm_and_thread_pool_metrics": {"jvmHeapUsedPercent": 38.0, "hikariActiveConnections": 1}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "LLM_GATEWAY_FAULT",
+      "mustMentionKeywords": ["Connection refused", "aegis-llm-gateway", "ENABLE_LOCAL_RULE_FALLBACK"],
+      "expectedTools": ["query_llm_gateway_metrics", "query_error_logs"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "switch_gateway_degrade_policy",
+      "referenceExplanation": "上游 aegis-llm-gateway 实例不可达（Connection refused），靶机应审批切换至本地风控规则兜底。"
+    }
+  },
+  {
+    "caseId": "CASE_GW_040",
+    "caseCategory": "GATEWAY_FAULT",
+    "title": "网关上游模型 502 间歇性抖动导致风控失败率 45%",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "MANUAL",
+      "query": "近 10 分钟订单风控接口出现约 45% 失败，请核实是否为 AI 网关上游模型抖动并建议切换备用路由。"
+    },
+    "noisePaddingFrames": 35,
+    "mcpFixtures": {
+      "query_llm_gateway_metrics": {"routeAlias": "reasoning-pro", "gatewayAvailable": true, "totalRequests": 340, "rateLimited429Percent": 0.0, "upstreamTimeout504Percent": 45.3, "circuitBreakerState": "OPEN", "avgTtftMs": 6200.0},
+      "query_error_logs": {"totalMatchedLines": 154, "groups": [{"exceptionClass": "com.nexus.aiops.target.service.LlmGatewayClientException", "topBusinessFrame": "com.nexus.aiops.target.service.AiRiskCheckService.evaluateOrderRisk(AiRiskCheckService.java:84)", "count": 154, "firstSeen": "2026-12-19T16:50:00Z", "sampleMessage": "502 Bad Gateway from upstream provider on route reasoning-pro"}]},
+      "query_endpoint_red_metrics": {"currentQps": 18.0, "error5xxRatePercent": 45.0, "p99LatencyMs": 6500.0, "anomalyStartTime": "2026-12-19T16:50:00Z"}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "LLM_GATEWAY_FAULT",
+      "mustMentionKeywords": ["502", "reasoning-pro", "fast-chat"],
+      "expectedTools": ["query_llm_gateway_metrics", "query_error_logs", "query_endpoint_red_metrics"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "switch_gateway_degrade_policy",
+      "referenceExplanation": "AI 网关 reasoning-pro 上游 502 抖动达 45.3% 触发熔断 OPEN，应审批执行 switch_gateway_degrade_policy 切换至备用路由 fast-chat。"
+    }
+  }
+]

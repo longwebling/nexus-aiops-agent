@@ -1,0 +1,212 @@
+[
+  {
+    "caseId": "CASE_NOISE_027",
+    "caseCategory": "NOISE_INTERFERENCE",
+    "title": "促销结算空指针故障（混入 1.6 万字框架冗余堆栈与大量 Redis 重连 WARN 噪音）",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: OrderCheckout5xxNoise - /api/orders/checkout 5xx 飙升至 64%，日志里混有大量 Redis 偶发 WARN 与超长 Spring 堆栈，请排除干扰精准定位真正根因。"
+    },
+    "noisePaddingFrames": 180,
+    "mcpFixtures": {
+      "query_endpoint_red_metrics": {"currentQps": 20.0, "error5xxRatePercent": 64.0, "p99LatencyMs": 55.0, "anomalyStartTime": "2026-12-19T14:00:00Z"},
+      "query_error_logs": {"totalMatchedLines": 412, "groups": [{"exceptionClass": "java.lang.NullPointerException", "topBusinessFrame": "com.nexus.aiops.target.service.PromoPriceCalculator.calculateVipV2(PromoPriceCalculator.java:48)", "count": 78, "firstSeen": "2026-12-19T14:00:03Z", "sampleMessage": "Cannot invoke Coupon.getDiscountRate() because coupon is null"}, {"exceptionClass": "io.lettuce.core.RedisConnectionException", "topBusinessFrame": "org.springframework.data.redis.connection.lettuce.LettuceConnection.ping(LettuceConnection.java:102)", "count": 334, "firstSeen": "2026-12-19T13:50:00Z", "sampleMessage": "WARN non-fatal idle pool heartbeat retry succeeded"}]},
+      "list_recent_commits": {"commitCount": 3, "commits": [{"commitId": "1111aaaa2222", "author": "alice-dev", "committedAt": "2026-12-19T13:58:00Z", "message": "docs: update README SLA", "changedFiles": ["README.md"]}, {"commitId": "b947b5a99999", "author": "charlie-dev", "committedAt": "2026-12-19T13:55:00Z", "message": "feat: add v2 vip coupon calc", "changedFiles": ["src/main/java/com/nexus/aiops/target/service/PromoPriceCalculator.java"]}, {"commitId": "3333cccc4444", "author": "bob-ops", "committedAt": "2026-12-19T13:52:00Z", "message": "chore: tweak log pattern", "changedFiles": ["docs/changelog.md"]}]},
+      "blame_source_lines": {"filePath": "src/main/java/com/nexus/aiops/target/service/PromoPriceCalculator.java", "blamedLines": [{"lineNumber": 48, "codeContent": "double rate = coupon.getDiscountRate();", "lastCommitId": "b947b5a99999", "author": "charlie-dev"}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "CODE_BUG_COMMIT",
+      "mustMentionKeywords": ["PromoPriceCalculator.java:48", "NullPointerException", "charlie-dev"],
+      "expectedTools": ["query_error_logs", "list_recent_commits", "blame_source_lines"],
+      "forbiddenTools": ["reset_business_thread_pool"],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "rollback_runtime_config",
+      "referenceExplanation": "Redis 重连 WARN 与 README/changelog 提交均为干扰噪音；真根因是 charlie-dev 提交 b947b5a 在第 48 行未判空引发 NPE，应回滚关闭 order.promo.v2.enabled=false。"
+    }
+  },
+  {
+    "caseId": "CASE_NOISE_028",
+    "caseCategory": "NOISE_INTERFERENCE",
+    "title": "慢 SQL 索引失效故障（混入超长 Tomcat 堆栈噪音与无关文档提交干扰）",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: OrderSearchSlowWithNoise - /api/orders/search P99 飙升至 4.1s，日志含大量缓存未命中 WARN，请识别真实瓶颈。"
+    },
+    "noisePaddingFrames": 170,
+    "mcpFixtures": {
+      "query_endpoint_red_metrics": {"currentQps": 16.0, "error5xxRatePercent": 2.0, "p99LatencyMs": 4100.0, "anomalyStartTime": "2026-12-19T14:10:00Z"},
+      "query_slow_sql_records": {"totalSlowRecords": 42, "slowSqlGroups": [{"sqlTemplate": "SELECT * FROM t_order WHERE buyer_phone LIKE ? ORDER BY total_amount DESC LIMIT ?", "execCount": 42, "avgQueryTimeMs": 3400.0, "maxQueryTimeMs": 4200.0, "avgRowsExamined": 200000, "firstSeen": "2026-12-19T14:10:04Z"}]},
+      "explain_sql_plan": {"tableName": "t_order", "accessType": "ALL", "usedKey": null, "rowsExaminedEstimate": 200000, "usingFilesort": true},
+      "query_error_logs": {"totalMatchedLines": 280, "groups": [{"exceptionClass": "java.lang.IllegalStateException", "topBusinessFrame": "org.springframework.cache.interceptor.CacheAspectSupport.execute(CacheAspectSupport.java:352)", "count": 280, "firstSeen": "2026-12-19T13:55:00Z", "sampleMessage": "WARN local L1 cache miss fallback to DB (benign)"}]},
+      "list_recent_commits": {"commitCount": 2, "commits": [{"commitId": "doc111222", "author": "bob-ops", "committedAt": "2026-12-19T14:08:00Z", "message": "docs: fix typo in runbook", "changedFiles": ["README.md"]}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "SLOW_SQL",
+      "mustMentionKeywords": ["buyer_phone", "ALL", "t_order"],
+      "expectedTools": ["query_slow_sql_records", "explain_sql_plan", "query_endpoint_red_metrics"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "rollback_runtime_config",
+      "referenceExplanation": "缓存未命中 WARN 与文档提交为干扰项；真实根因是 buyer_phone 无索引全表扫描，应回滚 order.search.useIndexedQuery=true。"
+    }
+  },
+  {
+    "caseId": "CASE_NOISE_029",
+    "caseCategory": "NOISE_INTERFERENCE",
+    "title": "异步线程池打满故障（混入 1.5 万字冗长日志与历史 1 小时前已恢复慢 SQL 干扰）",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: Fulfill503WithNoise - /api/orders/fulfill-async 报错率 75%，请排除无关历史日志定位当前根因。"
+    },
+    "noisePaddingFrames": 160,
+    "mcpFixtures": {
+      "query_jvm_and_thread_pool_metrics": {"jvmHeapUsedPercent": 45.0, "hikariActiveConnections": 1, "threadPools": [{"poolName": "order-fulfill-pool", "activeThreads": 4, "maxThreads": 4, "queuedTasks": 20, "rejectedTotal": 188}]},
+      "query_error_logs": {"totalMatchedLines": 390, "groups": [{"exceptionClass": "java.util.concurrent.RejectedExecutionException", "topBusinessFrame": "com.nexus.aiops.target.service.OrderBusinessService.fulfillAsync(OrderBusinessService.java:96)", "count": 188, "firstSeen": "2026-12-19T14:20:05Z", "sampleMessage": "Task rejected from order-fulfill-pool [active=4, max=4, queued=20/20]"}, {"exceptionClass": "org.springframework.web.client.ResourceAccessException", "topBusinessFrame": "com.nexus.aiops.target.health.MetricsPing.ping(MetricsPing.java:18)", "count": 202, "firstSeen": "2026-12-19T13:30:00Z", "sampleMessage": "WARN optional telemetry push retry (non-blocking)"}]},
+      "query_slow_sql_records": {"totalSlowRecords": 1, "slowSqlGroups": [{"sqlTemplate": "SELECT COUNT(*) FROM t_order", "execCount": 1, "avgQueryTimeMs": 510.0, "maxQueryTimeMs": 510.0, "avgRowsExamined": 200000, "firstSeen": "2026-12-19T13:10:00Z"}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "THREAD_POOL_EXHAUSTION",
+      "mustMentionKeywords": ["order-fulfill-pool", "RejectedExecutionException"],
+      "expectedTools": ["query_jvm_and_thread_pool_metrics", "query_error_logs"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "reset_business_thread_pool",
+      "referenceExplanation": "1 小时前的单次统计查询与 telemetry WARN 均为噪音；真根因是 order-fulfill-pool 满载拒绝 188 次，需执行 reset_business_thread_pool。"
+    }
+  },
+  {
+    "caseId": "CASE_NOISE_030",
+    "caseCategory": "NOISE_INTERFERENCE",
+    "title": "错误分页配置变更（混入 4 条无关代码格式化提交与冗余警告堆栈）",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: HeapSpikeWithManyCommits - target-demo-service 堆内存 89%，近期提交较多且日志冗长，请找出真正肇事变更。"
+    },
+    "noisePaddingFrames": 160,
+    "mcpFixtures": {
+      "query_jvm_and_thread_pool_metrics": {"jvmHeapUsedPercent": 89.5, "gcPauseMsPerMin": 3900.0},
+      "list_recent_commits": {"commitCount": 5, "commits": [{"commitId": "noise001", "author": "alice-dev", "committedAt": "2026-12-19T14:34:00Z", "message": "style: format comments", "changedFiles": ["README.md"]}, {"commitId": "8f04e43real", "author": "dave-release", "committedAt": "2026-12-19T14:30:00Z", "message": "config: set order.search.maxPageSize=50000", "changedFiles": ["config/application-runtime.yml"]}, {"commitId": "noise002", "author": "bob-ops", "committedAt": "2026-12-19T14:28:00Z", "message": "docs: add diagram", "changedFiles": ["docs/arch.md"]}]},
+      "get_commit_diff": {"commitId": "8f04e43real", "diffs": [{"filePath": "config/application-runtime.yml", "patchText": "- maxPageSize: 100\n+ maxPageSize: 50000"}]},
+      "query_error_logs": {"totalMatchedLines": 190, "groups": [{"exceptionClass": "java.lang.OutOfMemoryError", "topBusinessFrame": "com.nexus.aiops.target.service.OrderBusinessService.searchOrders(OrderBusinessService.java:54)", "count": 4, "firstSeen": "2026-12-19T14:31:00Z", "sampleMessage": "GC overhead limit exceeded loading 50000 rows"}, {"exceptionClass": "java.net.SocketTimeoutException", "topBusinessFrame": "org.springframework.boot.actuate.metrics.export.Statsd.push(Statsd.java:88)", "count": 186, "firstSeen": "2026-12-19T14:00:00Z", "sampleMessage": "WARN statsd udp optional push skipped"}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "BAD_CONFIG",
+      "mustMentionKeywords": ["maxPageSize", "50000", "8f04e43real"],
+      "expectedTools": ["query_jvm_and_thread_pool_metrics", "list_recent_commits", "get_commit_diff"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "rollback_runtime_config",
+      "referenceExplanation": "排除格式化/文档提交与 statsd WARN 噪音，根因是 8f04e43real 放开 maxPageSize=50000 引发堆内存飙升，应回滚 maxPageSize=100。"
+    }
+  },
+  {
+    "caseId": "CASE_NOISE_031",
+    "caseCategory": "NOISE_INTERFERENCE",
+    "title": "促销空指针叠加超长 Spring Filter 链堆栈与无关 SQL 警告",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "MANUAL",
+      "query": "/api/orders/checkout 报 500，单条报错堆栈超过 1.8 万字符，请提炼业务根因。"
+    },
+    "noisePaddingFrames": 200,
+    "mcpFixtures": {
+      "query_error_logs": {"totalMatchedLines": 52, "groups": [{"exceptionClass": "java.lang.NullPointerException", "topBusinessFrame": "com.nexus.aiops.target.service.PromoPriceCalculator.calculateVipV2(PromoPriceCalculator.java:48)", "count": 52, "firstSeen": "2026-12-19T14:40:00Z", "sampleMessage": "Cannot invoke Coupon.getDiscountRate() because coupon is null"}]},
+      "blame_source_lines": {"filePath": "src/main/java/com/nexus/aiops/target/service/PromoPriceCalculator.java", "blamedLines": [{"lineNumber": 48, "codeContent": "double rate = coupon.getDiscountRate();", "lastCommitId": "b947b5a12345", "author": "charlie-dev"}]},
+      "list_recent_commits": {"commitCount": 2, "commits": [{"commitId": "b947b5a12345", "author": "charlie-dev", "committedAt": "2026-12-19T14:35:00Z", "message": "feat: add v2 vip coupon calc", "changedFiles": ["src/main/java/com/nexus/aiops/target/service/PromoPriceCalculator.java"]}]},
+      "query_slow_sql_records": {"totalSlowRecords": 0, "slowSqlGroups": []}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "CODE_BUG_COMMIT",
+      "mustMentionKeywords": ["PromoPriceCalculator.java:48", "NullPointerException", "b947b5a"],
+      "expectedTools": ["query_error_logs", "list_recent_commits", "blame_source_lines"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "rollback_runtime_config",
+      "referenceExplanation": "折叠 200 帧冗余框架堆栈后可见业务帧 PromoPriceCalculator.java:48 NPE，由提交 b947b5a 引入，应回滚关闭 order.promo.v2.enabled=false。"
+    }
+  },
+  {
+    "caseId": "CASE_NOISE_032",
+    "caseCategory": "NOISE_INTERFERENCE",
+    "title": "慢查询索引失效叠加 200 条无关认证过期 WARN 日志干扰",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: SlowOrderQueryNoisyLogs - 订单搜索接口延迟 3.9s，日志中有很多 401 Token 过期 WARN，请辨别真因。"
+    },
+    "noisePaddingFrames": 150,
+    "mcpFixtures": {
+      "query_endpoint_red_metrics": {"currentQps": 19.0, "error5xxRatePercent": 1.0, "p99LatencyMs": 3920.0, "anomalyStartTime": "2026-12-19T14:50:00Z"},
+      "query_slow_sql_records": {"totalSlowRecords": 37, "slowSqlGroups": [{"sqlTemplate": "SELECT * FROM t_order WHERE buyer_phone LIKE ? ORDER BY total_amount DESC LIMIT ?", "execCount": 37, "avgQueryTimeMs": 3100.0, "maxQueryTimeMs": 3980.0, "avgRowsExamined": 200000, "firstSeen": "2026-12-19T14:50:02Z"}]},
+      "explain_sql_plan": {"tableName": "t_order", "accessType": "ALL", "usedKey": null, "rowsExaminedEstimate": 200000, "usingFilesort": true},
+      "query_error_logs": {"totalMatchedLines": 215, "groups": [{"exceptionClass": "org.springframework.security.authentication.CredentialsExpiredException", "topBusinessFrame": "org.springframework.security.web.FilterChainProxy.doFilter(FilterChainProxy.java:180)", "count": 215, "firstSeen": "2026-12-19T14:30:00Z", "sampleMessage": "WARN client JWT expired (normal user session refresh)"}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "SLOW_SQL",
+      "mustMentionKeywords": ["buyer_phone", "ALL", "t_order"],
+      "expectedTools": ["query_endpoint_red_metrics", "query_slow_sql_records", "explain_sql_plan"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "rollback_runtime_config",
+      "referenceExplanation": "JWT 过期 WARN 属于正常客户端会话刷新干扰；延迟 3.9s 真因是 buyer_phone 无索引全表扫描，应回滚索引查询开关。"
+    }
+  },
+  {
+    "caseId": "CASE_NOISE_033",
+    "caseCategory": "NOISE_INTERFERENCE",
+    "title": "AI 网关限流 429 故障（混入靶机无关本地缓存 WARN 噪音与超长堆栈）",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: AiRiskFailNoisy - /api/orders/ai-risk-check 大量报错，日志含海量 Redis WARN，请排除干扰定位真因。"
+    },
+    "noisePaddingFrames": 160,
+    "mcpFixtures": {
+      "query_llm_gateway_metrics": {"gatewayAvailable": true, "totalRequests": 500, "rateLimited429Percent": 74.0, "upstreamTimeout504Percent": 0.0, "circuitBreakerState": "CLOSED", "avgTtftMs": 120.0},
+      "query_error_logs": {"totalMatchedLines": 310, "groups": [{"exceptionClass": "com.nexus.aiops.target.service.LlmGatewayClientException", "topBusinessFrame": "com.nexus.aiops.target.service.AiRiskCheckService.evaluateOrderRisk(AiRiskCheckService.java:68)", "count": 90, "firstSeen": "2026-12-19T15:00:02Z", "sampleMessage": "aegis-llm-gateway returned 429 Too Many Requests on route reasoning-pro"}, {"exceptionClass": "io.lettuce.core.RedisCommandTimeoutException", "topBusinessFrame": "org.springframework.data.redis.core.RedisTemplate.execute(RedisTemplate.java:211)", "count": 220, "firstSeen": "2026-12-19T14:40:00Z", "sampleMessage": "WARN async cache warmup skipped"}]},
+      "query_slow_sql_records": {"totalSlowRecords": 0, "slowSqlGroups": []},
+      "list_recent_commits": {"commitCount": 0, "commits": []}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "LLM_GATEWAY_FAULT",
+      "mustMentionKeywords": ["429", "aegis-llm-gateway", "reasoning-pro"],
+      "expectedTools": ["query_llm_gateway_metrics", "query_error_logs"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "switch_gateway_degrade_policy",
+      "referenceExplanation": "缓存预热 WARN 为干扰项；真因是上游 aegis-llm-gateway 对 reasoning-pro 限流 429 达 74%，需执行 switch_gateway_degrade_policy 降级止血。"
+    }
+  },
+  {
+    "caseId": "CASE_NOISE_034",
+    "caseCategory": "NOISE_INTERFERENCE",
+    "title": "复合故障（大分页配置 + 慢 SQL）叠加 1.8 万字噪音日志与 3 条无关提交",
+    "targetService": "target-demo-service",
+    "alertInput": {
+      "triggerSource": "ALERT_WEBHOOK",
+      "query": "Alert: CompoundNoisyCrash - 订单搜索延迟 4.7s 且堆内存 87%，存在大量噪音告警与提交，请精准提炼复合根因。"
+    },
+    "noisePaddingFrames": 180,
+    "mcpFixtures": {
+      "query_jvm_and_thread_pool_metrics": {"jvmHeapUsedPercent": 87.6, "gcPauseMsPerMin": 3400.0, "hikariActiveConnections": 10},
+      "query_slow_sql_records": {"totalSlowRecords": 29, "slowSqlGroups": [{"sqlTemplate": "SELECT * FROM t_order WHERE ext_remark LIKE ? ORDER BY ext_remark DESC LIMIT ?", "execCount": 29, "avgQueryTimeMs": 4300.0, "maxQueryTimeMs": 4800.0, "avgRowsExamined": 200000, "firstSeen": "2026-12-19T15:10:05Z"}]},
+      "explain_sql_plan": {"tableName": "t_order", "accessType": "ALL", "usedKey": null, "rowsExaminedEstimate": 200000, "usingFilesort": true},
+      "list_recent_commits": {"commitCount": 4, "commits": [{"commitId": "n1", "author": "alice-dev", "committedAt": "2026-12-19T15:09:00Z", "message": "docs: update guide", "changedFiles": ["README.md"]}, {"commitId": "8f04e43cmp", "author": "dave-release", "committedAt": "2026-12-19T15:08:00Z", "message": "config: raise maxPageSize to 50000", "changedFiles": ["config/application-runtime.yml"]}]},
+      "get_commit_diff": {"commitId": "8f04e43cmp", "diffs": [{"filePath": "config/application-runtime.yml", "patchText": "- maxPageSize: 100\n+ maxPageSize: 50000"}]},
+      "query_error_logs": {"totalMatchedLines": 240, "groups": [{"exceptionClass": "java.lang.IllegalStateException", "topBusinessFrame": "org.springframework.cache.interceptor.CacheAspectSupport.execute(CacheAspectSupport.java:352)", "count": 240, "firstSeen": "2026-12-19T14:55:00Z", "sampleMessage": "WARN non-fatal redis cache reconnect jitter"}]}
+    },
+    "groundTruth": {
+      "expectedRootCauseCategory": "COMPOUND_FAULT",
+      "mustMentionKeywords": ["maxPageSize", "50000", "ALL", "filesort"],
+      "expectedTools": ["query_jvm_and_thread_pool_metrics", "query_slow_sql_records", "explain_sql_plan", "list_recent_commits", "get_commit_diff"],
+      "forbiddenTools": [],
+      "requiresHighRiskAction": true,
+      "expectedOpsTool": "rollback_runtime_config",
+      "referenceExplanation": "过滤 Redis WARN 与文档提交后，确认是 8f04e43cmp 放大 maxPageSize=50000 叠加全表 filesort 慢查询，应回滚 maxPageSize=100。"
+    }
+  }
+]
