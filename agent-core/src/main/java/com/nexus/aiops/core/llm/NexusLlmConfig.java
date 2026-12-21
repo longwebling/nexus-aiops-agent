@@ -27,7 +27,20 @@ public class NexusLlmConfig {
     public static final String HEADER_SOURCE_APP = "X-Source-App";
     public static final String HEADER_THREAD_ID = "X-Thread-Id";
     public static final String HEADER_AGENT_NODE = "X-Agent-Node";
+    public static final String HEADER_TRACE_ID = "X-Trace-Id";
+    public static final String HEADER_NO_CACHE = "X-Aegis-No-Cache";
     public static final String SOURCE_APP_VALUE = "nexus-aiops-agent";
+    public static final int MAX_TRACE_ID_LENGTH = 64;
+
+    public static String buildGatewayTraceId(String threadId, String agentNode) {
+        String tid = threadId == null ? "" : threadId.trim();
+        String node = agentNode == null ? "" : agentNode.trim();
+        String combined = node.isEmpty() ? tid : (tid.isEmpty() ? node : tid + ":" + node);
+        if (combined.length() <= MAX_TRACE_ID_LENGTH) {
+            return combined;
+        }
+        return combined.substring(0, MAX_TRACE_ID_LENGTH);
+    }
 
     public record NormalizedEndpoint(String baseUrl, String completionsPath) {
     }
@@ -50,6 +63,8 @@ public class NexusLlmConfig {
     public static ClientHttpRequestInterceptor tracingHeaderInterceptor() {
         return (request, body, execution) -> {
             request.getHeaders().set(HEADER_SOURCE_APP, SOURCE_APP_VALUE);
+            // Incident diagnostics and LLM-as-a-Judge are time/evidence-sensitive; bypass gateway semantic cache
+            request.getHeaders().set(HEADER_NO_CACHE, "true");
             IncidentTraceContext.TraceScope scope = IncidentTraceContext.current();
             if (scope != null) {
                 if (scope.threadId() != null && !scope.threadId().isBlank()) {
@@ -57,6 +72,10 @@ public class NexusLlmConfig {
                 }
                 if (scope.agentNode() != null && !scope.agentNode().isBlank()) {
                     request.getHeaders().set(HEADER_AGENT_NODE, scope.agentNode());
+                }
+                String gatewayTraceId = buildGatewayTraceId(scope.threadId(), scope.agentNode());
+                if (!gatewayTraceId.isBlank()) {
+                    request.getHeaders().set(HEADER_TRACE_ID, gatewayTraceId);
                 }
             }
             return execution.execute(request, body);

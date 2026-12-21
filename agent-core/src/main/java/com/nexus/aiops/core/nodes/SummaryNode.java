@@ -56,6 +56,7 @@ public class SummaryNode implements NodeAction {
             3. reset_business_thread_pool(targetService, poolName, newMaxPoolSize, downstreamTimeoutMs, purgeQueuedTasks, reason)
             4. switch_gateway_degrade_policy(targetService, policyMode, fallbackRouteAlias, reason)
                - policyMode: SWITCH_FALLBACK_MODEL | ENABLE_LOCAL_RULE_FALLBACK
+               - fallbackRouteAlias: logical route alias in aegis-llm-gateway (e.g. "fast-chat" or "mock-chat", NEVER a physical channelName like "deepseek-flash-primary")
 
             Output ONLY a single valid JSON object (no markdown fences) matching this exact schema:
             {

@@ -79,6 +79,7 @@ public class LlmAsAJudgeScorer {
             String text = safeOutputText(response);
 
             return JsonExtractHelper.tryParse(objectMapper, text, JudgeScoreResult.class)
+                    .filter(r -> r.rationale() != null && !r.rationale().isBlank())
                     .map(LlmAsAJudgeScorer::normalizeScores)
                     .orElseGet(() -> heuristicFallback(evalCase, report, "Judge 输出解析失败，使用确定性规则兜底评分"));
         } catch (Exception ex) {

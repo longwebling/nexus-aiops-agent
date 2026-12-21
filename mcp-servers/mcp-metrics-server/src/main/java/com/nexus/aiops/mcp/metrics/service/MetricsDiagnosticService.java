@@ -2,6 +2,7 @@ package com.nexus.aiops.mcp.metrics.service;
 
 import com.nexus.aiops.mcp.common.McpToolEnvelope;
 import com.nexus.aiops.mcp.common.RiskLevel;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
@@ -13,9 +14,16 @@ public class MetricsDiagnosticService {
 
     private static final String SERVER_NAME = "mcp-metrics-server";
     private final PrometheusQueryClient promClient;
+    private final AegisAdminMetricsClient aegisAdminClient;
 
     public MetricsDiagnosticService(PrometheusQueryClient promClient) {
+        this(promClient, null);
+    }
+
+    @Autowired
+    public MetricsDiagnosticService(PrometheusQueryClient promClient, AegisAdminMetricsClient aegisAdminClient) {
         this.promClient = promClient;
+        this.aegisAdminClient = aegisAdminClient;
     }
 
     public McpToolEnvelope<Map<String, Object>> queryEndpointRedMetrics(
@@ -147,11 +155,47 @@ public class MetricsDiagnosticService {
         data.put("totalRequests", Math.round(total));
         data.put("rateLimited429Percent", rate429Pct);
         data.put("upstreamTimeout504Percent", rate504Pct);
-        data.put("circuitBreakerState", rate504Pct > 30.0 ? "OPEN" : "CLOSED");
+        String circuitBreakerState = rate504Pct > 30.0 ? "OPEN" : "CLOSED";
+        data.put("circuitBreakerState", circuitBreakerState);
         data.put("avgTtftMs", avgTtftMs);
 
-        String summary = String.format("AI 网关 (%s) 最近 %dm: 总请求=%d, 429限流率=%.1f%%, 5xx超时率=%.1f%%, 平均TTFT=%.1fms",
-                data.get("routeAlias"), win, Math.round(total), rate429Pct, rate504Pct, avgTtftMs);
+        // Enrich with real-time aegis-llm-gateway Admin telemetry when reachable (graceful fallback otherwise)
+        boolean liveGatewayConnected = false;
+        if (aegisAdminClient != null) {
+            Optional<Map<String, Object>> liveSummaryOpt = aegisAdminClient.fetchMetricsSummary();
+            Optional<Map<String, Object>> liveConfigOpt = aegisAdminClient.fetchConfigOverview();
+            if (liveSummaryOpt.isPresent()) {
+                liveGatewayConnected = true;
+                data.put("liveGatewaySummary", liveSummaryOpt.get());
+            }
+            if (liveConfigOpt.isPresent()) {
+                liveGatewayConnected = true;
+                Object channelsObj = liveConfigOpt.get().get("channels");
+                if (channelsObj instanceof List<?> channels) {
+                    data.put("liveGatewayChannels", channels);
+                    for (Object ch : channels) {
+                        if (ch instanceof Map<?, ?> chMap) {
+                            String cbState = String.valueOf(chMap.get("circuitBreakerState"));
+                            if ("OPEN".equalsIgnoreCase(cbState) || "HALF_OPEN".equalsIgnoreCase(cbState)) {
+                                circuitBreakerState = cbState.toUpperCase(Locale.ROOT);
+                                data.put("circuitBreakerState", circuitBreakerState);
+                            }
+                        }
+                    }
+                }
+                Object routesObj = liveConfigOpt.get().get("routes");
+                if (routesObj instanceof List<?> routes) {
+                    data.put("liveGatewayRoutes", routes);
+                }
+            }
+        }
+        data.put("liveGatewayConnected", liveGatewayConnected);
+        if (liveGatewayConnected) {
+            data.put("gatewayAvailable", true);
+        }
+
+        String summary = String.format("AI 网关 (%s) 最近 %dm: 总请求=%d, 429限流率=%.1f%%, 5xx超时率=%.1f%%, 平均TTFT=%.1fms, 实时网关联动=%s",
+                data.get("routeAlias"), win, Math.round(total), rate429Pct, rate504Pct, avgTtftMs, liveGatewayConnected);
         return McpToolEnvelope.ok(SERVER_NAME, "query_llm_gateway_metrics", RiskLevel.READ_ONLY, summary, data);
     }
 

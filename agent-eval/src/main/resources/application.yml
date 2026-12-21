@@ -31,7 +31,7 @@ spring:
 nexus:
   llm:
     base-url: ${AEGIS_GATEWAY_BASE_URL:http://localhost:8080/v1}
-    api-key: ${AEGIS_GATEWAY_API_KEY:ag-nexus-internal-key}
+    api-key: ${AEGIS_GATEWAY_API_KEY:sk-aegis-dev-123456}
     fast-chat-model: fast-chat
     reasoning-pro-model: reasoning-pro
     fast-temperature: 0.1

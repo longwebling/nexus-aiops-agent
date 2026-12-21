@@ -1,0 +1,291 @@
+name: nexus-aiops-full
+
+# Full-stack dual-project demo compose for Nexus AIOps Agent + Aegis LLM Gateway.
+# Prerequisite:
+#   1. Run `mvn clean package -DskipTests` in repository root to produce Spring Boot JARs.
+#   2. Start Project 1 (`aegis-llm-gateway` on host port 8080, dashboard on 5173) when using
+#      default `SPRING_PROFILES_ACTIVE=gateway` mode (or switch to `standalone` in `.env`).
+# Launch:
+#   docker compose -f deploy/docker-compose.full.yml --env-file .env up -d --build
+
+services:
+  nexus-mysql:
+    image: mysql:8.0
+    container_name: nexus-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-RootPass_2026!}
+      TZ: Asia/Shanghai
+    ports:
+      - "${MYSQL_PORT:-13306}:3306"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+      - --slow-query-log=1
+      - --log-output=TABLE
+      - --long-query-time=0.1
+      - --log-queries-not-using-indexes=1
+      - --min-examined-row-limit=1000
+    volumes:
+      - ./mysql/init:/docker-entrypoint-initdb.d:ro
+      - nexus_mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  nexus-redis:
+    image: redis:7.2-alpine
+    container_name: nexus-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-16379}:6379"
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    volumes:
+      - nexus_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  nexus-prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: nexus-prometheus
+    restart: unless-stopped
+    ports:
+      - "${PROMETHEUS_PORT:-9090}:9090"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./prometheus/prometheus-docker.yml:/etc/prometheus/prometheus.yml:ro
+      - nexus_prometheus_data:/prometheus
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=24h
+      - --web.enable-lifecycle
+
+  target-demo-service:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.java
+      args:
+        MODULE_JAR: target-demo-service/target/target-demo-service-0.1.0-SNAPSHOT.jar
+    container_name: nexus-target-demo
+    restart: unless-stopped
+    depends_on:
+      nexus-mysql:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8082:8082"
+    environment:
+      JAVA_OPTS: "-Xms128m -Xmx256m -XX:MaxMetaspaceSize=128m"
+      MYSQL_HOST: nexus-mysql
+      MYSQL_PORT: 3306
+      MYSQL_TARGET_USER: ${MYSQL_TARGET_USER:-target_app}
+      MYSQL_TARGET_PASSWORD: ${MYSQL_TARGET_PASSWORD:-TargetApp_2026!}
+      NEXUS_SHARED_LOG_DIR: /shared/logs
+      AEGIS_GATEWAY_BASE_URL: ${DOCKER_AEGIS_GATEWAY_BASE_URL:-http://host.docker.internal:8080/v1}
+      AEGIS_GATEWAY_API_KEY: ${AEGIS_GATEWAY_API_KEY:-sk-aegis-dev-123456}
+      TARGET_GATEWAY_LIVE_CALL: ${TARGET_GATEWAY_LIVE_CALL:-true}
+    volumes:
+      - nexus_shared_logs:/shared/logs
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8082/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+
+  mcp-log-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.java
+      args:
+        MODULE_JAR: mcp-servers/mcp-log-server/target/mcp-log-server-0.1.0-SNAPSHOT.jar
+    container_name: nexus-mcp-log
+    restart: unless-stopped
+    ports:
+      - "8091:8091"
+    environment:
+      JAVA_OPTS: "-Xms64m -Xmx192m -XX:MaxMetaspaceSize=128m"
+      NEXUS_SHARED_LOG_DIR: /shared/logs
+    volumes:
+      - nexus_shared_logs:/shared/logs:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8091/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  mcp-mysql-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.java
+      args:
+        MODULE_JAR: mcp-servers/mcp-mysql-server/target/mcp-mysql-server-0.1.0-SNAPSHOT.jar
+    container_name: nexus-mcp-mysql
+    restart: unless-stopped
+    depends_on:
+      nexus-mysql:
+        condition: service_healthy
+    ports:
+      - "8092:8092"
+    environment:
+      JAVA_OPTS: "-Xms64m -Xmx192m -XX:MaxMetaspaceSize=128m"
+      MYSQL_HOST: nexus-mysql
+      MYSQL_PORT: 3306
+      MYSQL_MCP_READONLY_USER: ${MYSQL_MCP_READONLY_USER:-mcp_readonly}
+      MYSQL_MCP_READONLY_PASSWORD: ${MYSQL_MCP_READONLY_PASSWORD:-McpReadOnly_2026!}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8092/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  mcp-git-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.java
+      args:
+        MODULE_JAR: mcp-servers/mcp-git-server/target/mcp-git-server-0.1.0-SNAPSHOT.jar
+    container_name: nexus-mcp-git
+    restart: unless-stopped
+    ports:
+      - "8093:8093"
+    environment:
+      JAVA_OPTS: "-Xms64m -Xmx192m -XX:MaxMetaspaceSize=128m"
+      NEXUS_TARGET_GIT_REPO_DIR: /shared/target-git-repo
+    volumes:
+      - nexus_shared_git:/shared/target-git-repo
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8093/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  mcp-metrics-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.java
+      args:
+        MODULE_JAR: mcp-servers/mcp-metrics-server/target/mcp-metrics-server-0.1.0-SNAPSHOT.jar
+    container_name: nexus-mcp-metrics
+    restart: unless-stopped
+    depends_on:
+      - nexus-prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8094:8094"
+    environment:
+      JAVA_OPTS: "-Xms64m -Xmx192m -XX:MaxMetaspaceSize=128m"
+      PROMETHEUS_BASE_URL: http://nexus-prometheus:9090
+      AEGIS_GATEWAY_ADMIN_URL: ${DOCKER_AEGIS_GATEWAY_ADMIN_URL:-http://host.docker.internal:8080}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8094/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  mcp-ops-server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.java
+      args:
+        MODULE_JAR: mcp-servers/mcp-ops-server/target/mcp-ops-server-0.1.0-SNAPSHOT.jar
+    container_name: nexus-mcp-ops
+    restart: unless-stopped
+    depends_on:
+      target-demo-service:
+        condition: service_healthy
+    ports:
+      - "8095:8095"
+    environment:
+      JAVA_OPTS: "-Xms64m -Xmx192m -XX:MaxMetaspaceSize=128m"
+      TARGET_SERVICE_BASE_URL: http://target-demo-service:8082
+      NEXUS_APPROVAL_HMAC_SECRET: ${NEXUS_APPROVAL_HMAC_SECRET:-nexus-dev-32byte-hmac-secret-key-2026!}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8095/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  agent-api:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.java
+      args:
+        MODULE_JAR: agent-api/target/agent-api-0.1.0-SNAPSHOT.jar
+    container_name: nexus-agent-api
+    restart: unless-stopped
+    depends_on:
+      nexus-mysql:
+        condition: service_healthy
+      nexus-redis:
+        condition: service_healthy
+      target-demo-service:
+        condition: service_healthy
+      mcp-log-server:
+        condition: service_healthy
+      mcp-mysql-server:
+        condition: service_healthy
+      mcp-git-server:
+        condition: service_healthy
+      mcp-metrics-server:
+        condition: service_healthy
+      mcp-ops-server:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8081:8081"
+    environment:
+      JAVA_OPTS: "-Xms128m -Xmx384m -XX:MaxMetaspaceSize=160m"
+      SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-gateway}
+      MYSQL_HOST: nexus-mysql
+      MYSQL_PORT: 3306
+      MYSQL_APP_USER: ${MYSQL_APP_USER:-nexus_app}
+      MYSQL_APP_PASSWORD: ${MYSQL_APP_PASSWORD:-NexusApp_2026!}
+      REDIS_HOST: nexus-redis
+      REDIS_PORT: 6379
+      MCP_LOG_SERVER_URL: http://mcp-log-server:8091
+      MCP_MYSQL_SERVER_URL: http://mcp-mysql-server:8092
+      MCP_GIT_SERVER_URL: http://mcp-git-server:8093
+      MCP_METRICS_SERVER_URL: http://mcp-metrics-server:8094
+      MCP_OPS_SERVER_URL: http://mcp-ops-server:8095
+      TARGET_SERVICE_BASE_URL: http://target-demo-service:8082
+      NEXUS_APPROVAL_HMAC_SECRET: ${NEXUS_APPROVAL_HMAC_SECRET:-nexus-dev-32byte-hmac-secret-key-2026!}
+      AEGIS_GATEWAY_BASE_URL: ${DOCKER_AEGIS_GATEWAY_BASE_URL:-http://host.docker.internal:8080/v1}
+      AEGIS_GATEWAY_ADMIN_URL: ${DOCKER_AEGIS_GATEWAY_ADMIN_URL:-http://host.docker.internal:8080}
+      AEGIS_GATEWAY_API_KEY: ${AEGIS_GATEWAY_API_KEY:-sk-aegis-dev-123456}
+      STANDALONE_LLM_BASE_URL: ${STANDALONE_LLM_BASE_URL:-https://api.deepseek.com}
+      STANDALONE_LLM_API_KEY: ${STANDALONE_LLM_API_KEY:-}
+      STANDALONE_FAST_MODEL: ${STANDALONE_FAST_MODEL:-deepseek-flash}
+      STANDALONE_REASONING_MODEL: ${STANDALONE_REASONING_MODEL:-deepseek-v4-pro}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/actuator/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 15
+
+  agent-web:
+    build:
+      context: ../agent-web
+      dockerfile: Dockerfile
+    container_name: nexus-agent-web
+    restart: unless-stopped
+    depends_on:
+      agent-api:
+        condition: service_healthy
+    ports:
+      - "5174:80"
+
+volumes:
+  nexus_mysql_data:
+  nexus_redis_data:
+  nexus_prometheus_data:
+  nexus_shared_logs:
+  nexus_shared_git:

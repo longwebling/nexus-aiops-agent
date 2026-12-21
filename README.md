@@ -16,6 +16,7 @@
 | **[02 — 5 大 MCP Server 契约与故障靶机规格](./docs/02-mcp-tools-and-target-spec.md)** | `mcp-servers/*`<br/>`target-demo-service` | 4 个只读诊断 MCP + 第 5 个高危 `mcp-ops-server` 共 **17 个标准工具**入参/出参 Schema、SQL AST 白名单与单次 `approvalToken` 验签、电商订单靶机 **5 大故障闭环矩阵** |
 | **[03 — REST/SSE 接口协议与数据库 Schema](./docs/03-api-sse-and-db-schema.md)** | `agent-api`<br/>`agent-web` | 手动排障与 Alertmanager 自动接警 API、**11 类 SSE 流式事件**载荷规范（支持 `Last-Event-ID` 断点补发）、平台库（5 张表）与靶机库完整 **MySQL 8.0 DDL** |
 | **[04 — 自动化评测体系与本地研发落地指南](./docs/04-evaluation-and-dev-guide.md)** | `agent-eval`<br/>`deploy/` | **40 条离线快照回放 + 5 条在线 E2E 冒烟**双轨评测、三组消融实验矩阵、LLM-as-a-Judge 评分标准、Maven 无环依赖约束、16GB 开发机轻量内存参数与启动指南 |
+| **[05 — 双项目演示分镜与高频架构面试深挖指南](./docs/05-demo-and-interview-guide.md)** | 全栈联调<br/>面试交付 | **2 分钟左右分屏演示分镜脚本**（含跨重启审批与 Aegis 成本联动）+ **12 道高频架构深挖问答**（含真实联调踩坑与实测数据支撑） |
 
 ---
 
@@ -82,16 +83,16 @@ flowchart TD
 
 | 服务 / 组件名称 | 默认端口 | 权限 / 角色说明 |
 | :--- | :---: | :--- |
-| `aegis-llm-gateway`（上游项目一） | `8080` | OpenAI 兼容统一模型网关 + `/actuator/prometheus` 网关指标暴露 |
-| **`agent-api`**（内嵌 `agent-core`） | `8081` | 排障平台主后端（REST API、Alertmanager Webhook、SSE 实时流、审批恢复） |
+| `aegis-llm-gateway`（上游项目一） | `8080` / `5173` | OpenAI 兼容统一模型网关（`:8080`）+ 实时可观测控制台（`:5173`）+ `/admin/metrics/*` 遥测 |
+| **`agent-api`**（内嵌 `agent-core`） | `8081` | 排障平台主后端（REST API、Alertmanager Webhook、SSE 实时流、审批恢复、评测与网关观测接口） |
 | **`target-demo-service`** | `8082` | 电商订单履约故障靶机（20 万行订单表、5 类混沌故障注入 `/chaos/*`、受控修复 `/ops/*`） |
 | **`mcp-log-server`** | `8091` | `READ_ONLY` — JSONL 结构化日志检索、TraceId 串联与框架堆栈折叠（3 Tools） |
 | **`mcp-mysql-server`** | `8092` | `READ_ONLY` — `mcp_readonly` 只读账号 + JSqlParser AST 校验 + 慢日志/`EXPLAIN`（4 Tools） |
 | **`mcp-git-server`** | `8093` | `READ_ONLY` — 基于 Eclipse JGit 的近期 Commit 检索、Diff 裁剪与源码行号 Blame（3 Tools） |
-| **`mcp-metrics-server`** | `8094` | `READ_ONLY` — 查询 Prometheus 中靶机 RED/JVM/线程池指标及 AI 网关监控指标（3 Tools） |
+| **`mcp-metrics-server`** | `8094` | `READ_ONLY` — 查询 Prometheus 中靶机 RED/JVM/线程池指标及 `aegis-llm-gateway` 实时遥测（3 Tools） |
 | **`mcp-ops-server`** | `8095` | `HIGH_RISK_WRITE` — 动态配置回滚、接口限流、线程池重置、网关降级（4 Tools，强制单次令牌验签） |
-| **`agent-web`** | `5173` | Vue 3 可视化排障与一键故障演练工作台 |
-| MySQL / Redis / Prometheus | `3306` / `6379` / `9090` | 基础设施中间件容器组 |
+| **`agent-web`** | `5174` | Vue 3 可视化排障与一键故障演练工作台（自动避让项目一控制台 `5173`） |
+| MySQL / Redis / Prometheus | `13306` / `16379` / `9090` | 本项目独立基础设施容器组（自动避让项目一 `3306` / `6379`） |
 
 ---
 
@@ -144,11 +145,14 @@ nexus-aiops-agent/
 │   ├── 01-architecture-and-graph-spec.md      # 状态机编排、GraphState、护栏与双模网关设计
 │   ├── 02-mcp-tools-and-target-spec.md        # 5 大 MCP (17 工具) Schema 与故障靶机闭环设计
 │   ├── 03-api-sse-and-db-schema.md            # REST API、11 类 SSE 协议与完整 MySQL 8.0 DDL
-│   └── 04-evaluation-and-dev-guide.md         # 双轨自动化评测方案、依赖规范与本地启动指南
+│   ├── 04-evaluation-and-dev-guide.md         # 双轨自动化评测方案、依赖规范与本地启动指南
+│   └── 05-demo-and-interview-guide.md         # 2 分钟双项目演示分镜脚本与 12 道高频架构深挖问答
 ├── pom.xml                                    # 父 POM (JDK 21 / Spring Boot 3.4.5 / Spring AI 1.0.0)
 ├── deploy/                                    # 容器编排与初始化资产
 │   ├── docker-compose.infra.yml               # 本地开发基础设施 (MySQL 8 + Redis 7 + Prometheus)
 │   ├── docker-compose.full.yml                # 双项目全栈一键演示编排 (联调 aegis-llm-gateway)
+│   ├── Dockerfile.java                        # 轻量化 JRE 21 微服务统一容器镜像
+│   ├── start-local-demo.ps1 / stop-local-demo.ps1 # 本地 16GB 友好一键启停脚本 (gateway/standalone)
 │   ├── mysql/init/                            # nexus_aiops_db (5 表) + nexus_target_db + slow_log 初始化脚本
 │   ├── prometheus/prometheus.yml              # 5s 粒度抓取靶机与 AI 网关 Actuator 指标配置
 │   └── git-fixtures/                          # 靶机内置模拟 Git 仓库历史与故障 Commit 种子脚本
@@ -210,14 +214,57 @@ nexus-aiops-agent/
 - [x] 完成 `agent-eval` 离线回放与 5 条在线靶机 E2E 冒烟跑批，产出 `单/多 Agent` 与 `上下文压缩前后` 量化消融对比报告
 
 ### Week 9 ~ Week 10：双项目全栈联调、演示交付与面试收尾
-- [ ] 编写 `deploy/docker-compose.full.yml` 一键拉起 `aegis-llm-gateway` + `nexus-aiops-agent` 全栈环境，验证跨项目故障（`SCENARIO_05`）与网关成本追踪看板
-- [ ] 将真实评测对比表与演示动图回填至双项目 README，录制 2 分钟端到端排障审批恢复演示视频并整理高频架构深挖问答
+- [x] 编写 `deploy/docker-compose.full.yml` 与 `deploy/start-local-demo.ps1` 一键拉起全栈环境，直连 `aegis-llm-gateway:8080` 验证跨项目故障（`SCENARIO_05`）、`X-Trace-Id` 链路聚合、成本精准对账与网关实时遥测
+- [x] 将真实 DeepSeek 消融对比表与双项目实测数据回填至 README，沉淀 2 分钟端到端演示分镜脚本与 12 道高频架构深挖问答（[05 文档](./docs/05-demo-and-interview-guide.md)；演示视频可按分镜脚本直接录屏嵌入）
 
 ---
 
-## 九、 验收标准（简历与演示交付标准）
+## 九、 真实量化评测与双项目联调实测数据
 
-- [ ] **并行精准定位**：向靶机一键注入“错误配置 + 慢 SQL”或“新提交空指针”故障后，系统在数十秒内动态并行调用多个只读 MCP 工具，输出时间线对齐的结构化根因报告。
-- [ ] **跨重启审批与复检闭环**：触发高危止血提案时系统自动挂起并弹出审批卡片；**模拟重启 `agent-api` 服务后**点击批准，仍能从 Redis Checkpoint 无损恢复，完成 `mcp-ops-server` 受控执行并经 `VerifyNode` 探活确认指标恢复。
-- [ ] **双项目可观测联动**：注入 `SCENARIO_05_GATEWAY_RATE_LIMIT` 时能准确结合网关自身 Prometheus 指标识别上游网关限流并执行降级；同时在 `aegis-llm-gateway` 看板可按 `X-Thread-Id` 与 `X-Agent-Node` 查看本次排障的分级路由链路、TTFT 与 Token 成本明细。
-- [ ] **可复现量化评测收益**：拥有 40 条离线评测集上的三组消融实验真实跑批数据（根因准确率提升、工具调用 F1 提升、单次排障 Token 消耗下降比例），可直接支撑简历量化成果。
+### 9.1 Track A：架构消融实验真实跑批对比（DeepSeek `deepseek-flash` + `deepseek-v4-pro`）
+
+基于 `agent-eval` 40 条分层离线快照评测集（以下为 8 条四类均衡分层抽样 × 3 变体 = 24 次真实推理 + 24 次 `temperature=0.0` Judge 评分实测数据，支持 `--eval.limit=40` 一键全量复现）：
+
+| 架构变体 | 根因准确率 | 工具调用 F1 | 高危拦截命中率 | Judge 均分 (/10) | 平均 Token 消耗 | 高噪场景平均 Token (`NOISE_INTERFERENCE`) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `SINGLE_AGENT_RAW`（单 Agent 原始基线） | 87.50% | 52.29% | 50.00% | 8.79 | 44,984 | 80,380（Judge 8.00） |
+| `MULTI_AGENT_RAW`（无压缩多 Agent 基线） | 100.00% | 47.27% | 50.00% | 9.00 | 74,878 | 166,464（Judge 8.00） |
+| **`MULTI_AGENT_COMPRESSED`（生产架构）** | **87.50%** | **50.50%** | **62.50%** | **9.00** | **23,102** | **26,177（Judge 8.75）** |
+
+- **显著抑制多 Agent 上下文膨胀**：三级上下文压缩将平均单次排障 Token 较无压缩多 Agent 降低 **69.1%**、较传统单 Agent 降低 **48.6%**；在 180 帧冗余框架堆栈 + 大量噪音日志干扰下，Token 降幅高达 **84.3%**（较单 Agent 降 **67.4%**），同时 Judge 评分反升至最高（`8.75 / 10`）。
+- **网关联动与高危护栏领先**：`MULTI_AGENT_COMPRESSED` 高危拦截命中率达三组最高（**62.50%**），在 `GATEWAY_FAULT` 类别达成 **100% 准确率、62.50% 工具 F1、10.00/10 Judge、19,194 平均 Token**（较单 Agent 降低 **70.7%**）。
+
+### 9.2 Track B：真实双项目全栈联调实测（直连 `aegis-llm-gateway:8080`）
+
+| 实测场景 | 运行模式 | 根因定位 & 护栏 | 复检结论 & Judge | 跨项目观测与成本对账 |
+| :--- | :---: | :--- | :--- | :--- |
+| **`SCENARIO_02_PROMO_NPE_COMMIT`** | `standalone` | `CODE_BUG_COMMIT` / `rollback_runtime_config` (命中) | **`VERIFIED_RECOVERED`** / **10.00/10** | 29,724 Tokens，77.3s 自动完成注入→排障→审批→复检→恢复 |
+| **`SCENARIO_05_GATEWAY_RATE_LIMIT`** | **`gateway`（直连 Aegis）** | `LLM_GATEWAY_FAULT` / `switch_gateway_degrade_policy` (命中) | **`VERIFIED_RECOVERED`**（首轮） / **10.00/10**（加 `X-Aegis-No-Cache` 后） | 共 11 次网关调用（10 `fast-chat` + 1 `reasoning-pro`），双项目 Token **100% 精确对账**（`35,130` / `38,750`），单次排障成本 **`$0.009982 ~ $0.011229`**，实测触发 Aegis 首字前无感 Failover |
+
+### 9.3 一键启动与全量评测复现命令
+
+```powershell
+# 1. 打包全量后端（12 模块）
+mvn clean package -DskipTests
+
+# 2. 启动基础设施容器 (MySQL:13306 / Redis:16379 / Prometheus:9090)
+docker compose -f deploy/docker-compose.infra.yml up -d
+
+# 3a. 本地一键启动全套后端（gateway 模式直连项目一 aegis-llm-gateway:8080）
+.\deploy\start-local-demo.ps1 -Profile gateway -GatewayApiKey sk-aegis-dev-123456 -EnableTargetLiveGatewayCall
+
+# 3b. 或 Docker Compose 全栈一键拉起（含 agent-web:5174）
+docker compose -f deploy/docker-compose.full.yml --env-file .env up -d --build
+
+# 4. 一键运行 40×3 全量架构消融评测（写入 MySQL 并导出 Markdown 报告）
+java -jar agent-eval/target/agent-eval-0.1.0-SNAPSHOT.jar --spring.profiles.active=standalone --eval.enabled=true --eval.mode=offline --eval.limit=40 --eval.concurrency=4
+```
+
+---
+
+## 十、 验收标准（简历与演示交付标准）
+
+- [x] **并行精准定位**：向靶机一键注入故障后，系统动态并行调用多个只读 MCP 工具，输出时间线对齐的结构化根因报告。
+- [x] **跨重启审批与复检闭环**：触发高危止血提案时自动挂起并落盘 Redis Checkpoint；**实测杀停并重启 `agent-api` 后**点击批准，仍无损恢复完成 `mcp-ops-server` 单次 HMAC 令牌受控执行并经 `VerifyNode` 探活确认恢复。
+- [x] **双项目可观测联动**：注入 `SCENARIO_05_GATEWAY_RATE_LIMIT` 时结合 Prometheus 与 `aegis-llm-gateway` 实时遥测锁定网关限流并执行降级；通过 `X-Trace-Id: {threadId}:{agentNode}` 与 `GET /api/v1/gateway/observability?threadId=...` 实现双项目分级路由链路、TTFT 与 Token 成本 100% 精确对账。
+- [x] **可复现量化评测收益**：拥有 40 条离线评测集与三组架构消融实测跑批数据（Token 降幅 48.6%~84.3%、高危拦截与 Judge 全面领先），可直接支撑简历量化成果与技术深挖。

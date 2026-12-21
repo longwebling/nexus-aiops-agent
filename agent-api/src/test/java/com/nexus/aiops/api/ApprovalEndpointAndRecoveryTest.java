@@ -127,7 +127,7 @@ class ApprovalEndpointAndRecoveryTest {
                 .andExpect(jsonPath("$.data.currentStatus").value("COMPLETED"))
                 .andExpect(jsonPath("$.data.resumedFromCheckpoint").value(false));
 
-        verify(incidentRepo).completeWithVerification(eq(threadId), eq("COMPLETED"), eq("SKIPPED"), any(), eq(850), eq(1200L));
+        verify(incidentRepo).completeWithVerification(eq(threadId), eq("COMPLETED"), eq("SKIPPED"), isNotNull(), eq(850), eq(1200L));
     }
 
     @Test

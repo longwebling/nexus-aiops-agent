@@ -19,6 +19,7 @@ spring:
 nexus:
   mcp:
     prometheus-base-url: ${PROMETHEUS_BASE_URL:http://localhost:9090}
+    aegis-admin-base-url: ${AEGIS_GATEWAY_ADMIN_URL:http://localhost:8080}
 
 management:
   endpoints:

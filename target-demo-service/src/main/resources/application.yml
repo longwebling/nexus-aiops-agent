@@ -23,7 +23,7 @@ nexus:
     log-dir: ${NEXUS_SHARED_LOG_DIR:./runtime-data/logs}
     gateway:
       base-url: ${AEGIS_GATEWAY_BASE_URL:http://localhost:8080/v1}
-      api-key: ${AEGIS_GATEWAY_API_KEY:ag-nexus-internal-key}
+      api-key: ${AEGIS_GATEWAY_API_KEY:sk-aegis-dev-123456}
       live-call-enabled: ${TARGET_GATEWAY_LIVE_CALL:false}
 
 management:

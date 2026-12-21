@@ -38,8 +38,10 @@ class NexusLlmConfigTest {
 
         server.expect(requestTo("http://gateway.local:8080/v1/chat/completions"))
                 .andExpect(header(NexusLlmConfig.HEADER_SOURCE_APP, NexusLlmConfig.SOURCE_APP_VALUE))
+                .andExpect(header(NexusLlmConfig.HEADER_NO_CACHE, "true"))
                 .andExpect(header(NexusLlmConfig.HEADER_THREAD_ID, "inc_20261217_abc12345"))
                 .andExpect(header(NexusLlmConfig.HEADER_AGENT_NODE, "SqlAgentNode"))
+                .andExpect(header(NexusLlmConfig.HEADER_TRACE_ID, "inc_20261217_abc12345:SqlAgentNode"))
                 .andRespond(withSuccess("{\"ok\":true}", MediaType.APPLICATION_JSON));
 
         RestClient client = builder.build();
@@ -49,5 +51,9 @@ class NexusLlmConfigTest {
         assertEquals("{\"ok\":true}", resp);
         server.verify();
         assertNull(IncidentTraceContext.current(), "Trace context must be cleaned up after scope");
+
+        String longTrace = NexusLlmConfig.buildGatewayTraceId(
+                "inc_20261221_very_long_thread_identifier_12345678901234567890", "MetricsAgentNode");
+        assertEquals(64, longTrace.length());
     }
 }
