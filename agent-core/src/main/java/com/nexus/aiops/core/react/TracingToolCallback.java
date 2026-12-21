@@ -248,23 +248,39 @@ public class TracingToolCallback implements ToolCallback {
 
     private String extractSummary(String rawResult, String toolName, boolean success) {
         if (!success) {
+            String errorDetail = extractJsonField(rawResult, "errorMessage");
+            if (errorDetail != null && !errorDetail.isBlank()) {
+                String compact = errorDetail.replaceAll("\\s+", " ").trim();
+                if (compact.length() > 180) {
+                    compact = compact.substring(0, 180) + "...";
+                }
+                return "Tool " + toolName + " failed: " + compact;
+            }
             return "Tool " + toolName + " execution failed";
         }
+        String summaryField = extractJsonField(rawResult, "summary");
+        if (summaryField != null && !summaryField.isBlank()) {
+            return summaryField;
+        }
+        String trimmed = rawResult.replaceAll("\\s+", " ").trim();
+        return trimmed.length() > 160 ? trimmed.substring(0, 160) + "..." : trimmed;
+    }
+
+    private String extractJsonField(String rawResult, String fieldName) {
         try {
             JsonNode root = objectMapper.readTree(rawResult);
-            if (root.has("summary") && !root.path("summary").asText("").isBlank()) {
-                return root.path("summary").asText();
+            if (root.has(fieldName) && !root.path(fieldName).asText("").isBlank()) {
+                return root.path(fieldName).asText();
             }
             if (root.isArray() && !root.isEmpty() && root.get(0).has("text")) {
                 JsonNode inner = objectMapper.readTree(root.get(0).path("text").asText("{}"));
-                if (inner.has("summary")) {
-                    return inner.path("summary").asText();
+                if (inner.has(fieldName) && !inner.path(fieldName).asText("").isBlank()) {
+                    return inner.path(fieldName).asText();
                 }
             }
         } catch (Exception ignored) {
         }
-        String trimmed = rawResult.replaceAll("\\s+", " ").trim();
-        return trimmed.length() > 160 ? trimmed.substring(0, 160) + "..." : trimmed;
+        return null;
     }
 
     private static String escapeJson(String s) {

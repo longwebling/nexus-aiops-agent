@@ -138,55 +138,77 @@ public class MysqlDiagnosticService {
     }
 
     public McpToolEnvelope<Map<String, Object>> inspectTableSchemaAndIndexes(String database, String tableName) {
-        String db = resolveDatabase(database);
+        String db;
         String safeTable;
         try {
+            db = resolveDatabase(database);
             safeTable = validator.validateIdentifier(tableName, "tableName");
         } catch (RuntimeException ex) {
             return McpToolEnvelope.fail(SERVER_NAME, "inspect_table_schema_and_indexes", RiskLevel.READ_ONLY, ex.getMessage());
         }
 
-        Long estRows = jdbcTemplate.queryForObject(
-                "SELECT IFNULL(TABLE_ROWS, 0) FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
-                Long.class, db, safeTable);
+        try {
+            List<Map<String, Object>> columns = jdbcTemplate.queryForList(
+                    """
+                    SELECT COLUMN_NAME AS columnName, COLUMN_TYPE AS columnType, IS_NULLABLE AS isNullable,
+                           COLUMN_KEY AS columnKey, COLUMN_COMMENT AS comment
+                    FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
+                    ORDER BY ORDINAL_POSITION ASC
+                    """, db, safeTable);
 
-        List<Map<String, Object>> columns = jdbcTemplate.queryForList(
-                """
-                SELECT COLUMN_NAME AS columnName, COLUMN_TYPE AS columnType, IS_NULLABLE AS isNullable,
-                       COLUMN_KEY AS columnKey, COLUMN_COMMENT AS comment
-                FROM information_schema.COLUMNS
-                WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
-                ORDER BY ORDINAL_POSITION ASC
-                """, db, safeTable);
+            if (columns.isEmpty()) {
+                List<String> availableTables = jdbcTemplate.queryForList(
+                        "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? ORDER BY TABLE_NAME ASC",
+                        String.class, db);
+                Map<String, Object> notFoundData = new LinkedHashMap<>();
+                notFoundData.put("database", db);
+                notFoundData.put("tableName", safeTable);
+                notFoundData.put("tableExists", false);
+                notFoundData.put("availableTables", availableTables);
+                notFoundData.put("columns", List.of());
+                notFoundData.put("indexes", List.of());
+                String summary = String.format("表 %s.%s 不存在；当前库可用表: %s", db, safeTable, availableTables);
+                return McpToolEnvelope.ok(SERVER_NAME, "inspect_table_schema_and_indexes", RiskLevel.READ_ONLY, summary, notFoundData);
+            }
 
-        List<Map<String, Object>> rawIndexes = jdbcTemplate.queryForList(
-                "SHOW INDEX FROM `" + db + "`.`" + safeTable + "`");
-        Map<String, Map<String, Object>> indexMap = new LinkedHashMap<>();
-        for (Map<String, Object> idx : rawIndexes) {
-            String keyName = String.valueOf(idx.get("Key_name"));
-            Map<String, Object> entry = indexMap.computeIfAbsent(keyName, k -> {
-                Map<String, Object> m = new LinkedHashMap<>();
-                m.put("indexName", keyName);
-                m.put("columnNames", new ArrayList<String>());
-                m.put("nonUnique", idx.get("Non_unique"));
-                m.put("cardinality", idx.get("Cardinality"));
-                return m;
-            });
-            @SuppressWarnings("unchecked")
-            List<String> cols = (List<String>) entry.get("columnNames");
-            cols.add(String.valueOf(idx.get("Column_name")));
+            List<Long> rowCounts = jdbcTemplate.queryForList(
+                    "SELECT IFNULL(TABLE_ROWS, 0) FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
+                    Long.class, db, safeTable);
+            long estRows = rowCounts.isEmpty() || rowCounts.get(0) == null ? 0L : rowCounts.get(0);
+
+            List<Map<String, Object>> rawIndexes = jdbcTemplate.queryForList(
+                    "SHOW INDEX FROM `" + db + "`.`" + safeTable + "`");
+            Map<String, Map<String, Object>> indexMap = new LinkedHashMap<>();
+            for (Map<String, Object> idx : rawIndexes) {
+                String keyName = String.valueOf(idx.get("Key_name"));
+                Map<String, Object> entry = indexMap.computeIfAbsent(keyName, k -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("indexName", keyName);
+                    m.put("columnNames", new ArrayList<String>());
+                    m.put("nonUnique", idx.get("Non_unique"));
+                    m.put("cardinality", idx.get("Cardinality"));
+                    return m;
+                });
+                @SuppressWarnings("unchecked")
+                List<String> cols = (List<String>) entry.get("columnNames");
+                cols.add(String.valueOf(idx.get("Column_name")));
+            }
+
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("database", db);
+            data.put("tableName", safeTable);
+            data.put("tableExists", true);
+            data.put("estimatedRows", estRows);
+            data.put("columns", columns);
+            data.put("indexes", new ArrayList<>(indexMap.values()));
+            String summary = String.format("表 %s.%s 约 %d 行，含 %d 列、%d 个索引",
+                    db, safeTable, estRows, columns.size(), indexMap.size());
+            return McpToolEnvelope.ok(SERVER_NAME, "inspect_table_schema_and_indexes", RiskLevel.READ_ONLY, summary, data);
+        } catch (Exception ex) {
+            return McpToolEnvelope.fail(SERVER_NAME, "inspect_table_schema_and_indexes", RiskLevel.READ_ONLY,
+                    "Failed to inspect table schema: " + ex.getMessage());
         }
-
-        Map<String, Object> data = Map.of(
-                "database", db,
-                "tableName", safeTable,
-                "estimatedRows", estRows == null ? 0L : estRows,
-                "columns", columns,
-                "indexes", new ArrayList<>(indexMap.values())
-        );
-        String summary = String.format("表 %s.%s 约 %d 行，含 %d 列、%d 个索引",
-                db, safeTable, estRows == null ? 0L : estRows, columns.size(), indexMap.size());
-        return McpToolEnvelope.ok(SERVER_NAME, "inspect_table_schema_and_indexes", RiskLevel.READ_ONLY, summary, data);
     }
 
     public McpToolEnvelope<Map<String, Object>> inspectActiveDbSessions(Integer minTimeSec) {

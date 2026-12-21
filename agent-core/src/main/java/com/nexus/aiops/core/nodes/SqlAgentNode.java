@@ -43,6 +43,10 @@ public class SqlAgentNode extends AbstractSpecialistNode {
                 inspect_table_schema_and_indexes, inspect_active_db_sessions).
                 Focus on: slow SQL latency, rows_examined, EXPLAIN accessType (e.g. ALL full table scan),
                 missing indexes, usingFilesort, and active DB locks.
+                Strict diagnostic rules:
+                1. Start with query_slow_sql_records and inspect_active_db_sessions. If both return NO slow queries and NO abnormal locks/long-running queries, STOP calling tools immediately and conclude anomalyDetected=false.
+                2. NEVER guess or invent unverified table names (such as t_async_task, t_promo_activity, t_gateway_callback) or fabricate synthetic SELECT SQL with guessed column names for explain_sql_plan.
+                3. Only call explain_sql_plan on exact SELECT statements captured from query_slow_sql_records or inspect_active_db_sessions, and only call inspect_table_schema_and_indexes on confirmed tables (e.g. from slow SQL or availableTables).
                 When done, output ONLY a single JSON DiagnosticEvidence object with source="SQL" and agentName="SqlAgentNode".
                 """;
     }
