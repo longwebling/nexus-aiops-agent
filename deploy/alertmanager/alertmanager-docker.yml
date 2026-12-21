@@ -1,0 +1,16 @@
+global:
+  resolve_timeout: 1m
+
+route:
+  receiver: nexus-aiops-webhook
+  group_by: ['alertname', 'service']
+  group_wait: 5s
+  group_interval: 30s
+  repeat_interval: 5m
+
+receivers:
+  - name: nexus-aiops-webhook
+    webhook_configs:
+      - url: 'http://agent-api:8081/api/v1/webhooks/alertmanager'
+        send_resolved: true
+        max_alerts: 5

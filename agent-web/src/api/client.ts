@@ -11,6 +11,12 @@ import type {
   InvestigationStartResponse
 } from '@/types/incident'
 import type { EvalReportDetail, EvalReportPagedResponse } from '@/types/eval'
+import type {
+  WatchdogCheckResult,
+  WatchdogConfigUpdateRequest,
+  WatchdogResetResult,
+  WatchdogStatus
+} from '@/types/watchdog'
 
 export class ApiRequestError extends Error {
   readonly status: number
@@ -158,5 +164,30 @@ export const apiClient = {
         method: 'GET'
       }
     )
+  },
+
+  getWatchdogStatus(): Promise<WatchdogStatus> {
+    return requestJson<WatchdogStatus>('/api/v1/watchdog/status', {
+      method: 'GET'
+    })
+  },
+
+  updateWatchdogConfig(req: WatchdogConfigUpdateRequest): Promise<WatchdogStatus> {
+    return requestJson<WatchdogStatus>('/api/v1/watchdog/config', {
+      method: 'PUT',
+      body: JSON.stringify(req)
+    })
+  },
+
+  triggerWatchdogCheck(): Promise<WatchdogCheckResult> {
+    return requestJson<WatchdogCheckResult>('/api/v1/watchdog/check-now', {
+      method: 'POST'
+    })
+  },
+
+  resetWatchdogCooldown(): Promise<WatchdogResetResult> {
+    return requestJson<WatchdogResetResult>('/api/v1/watchdog/reset-cooldown', {
+      method: 'POST'
+    })
   }
 }

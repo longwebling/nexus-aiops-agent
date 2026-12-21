@@ -5,6 +5,9 @@ import com.nexus.aiops.api.dto.InvestigateRequest;
 import com.nexus.aiops.api.repository.ApprovalJdbcRepository;
 import com.nexus.aiops.api.repository.IncidentJdbcRepository;
 import com.nexus.aiops.api.sse.IncidentSseHub;
+import com.nexus.aiops.api.watchdog.AutoRemediationPolicy;
+import com.nexus.aiops.core.checkpoint.ApprovalTokenSigner;
+import com.nexus.aiops.core.checkpoint.RedisApprovalLockService;
 import com.nexus.aiops.core.event.IncidentEvent;
 import com.nexus.aiops.core.event.SseEventType;
 import com.nexus.aiops.core.graph.TroubleshootingGraphService;
@@ -37,6 +40,9 @@ public class IncidentOrchestrationService {
     private final ApprovalJdbcRepository approvalRepository;
     private final IncidentSseHub sseHub;
     private final AlertDedupStore alertDedupStore;
+    private AutoRemediationPolicy autoRemediationPolicy;
+    private RedisApprovalLockService approvalLockService;
+    private ApprovalTokenSigner approvalTokenSigner;
 
     public IncidentOrchestrationService(
             TroubleshootingGraphService graphService,
@@ -60,6 +66,17 @@ public class IncidentOrchestrationService {
         this.approvalRepository = approvalRepository;
         this.sseHub = sseHub;
         this.alertDedupStore = alertDedupStore;
+    }
+
+    @Autowired(required = false)
+    public void setAutoRemediationDependencies(
+            AutoRemediationPolicy autoRemediationPolicy,
+            RedisApprovalLockService approvalLockService,
+            ApprovalTokenSigner approvalTokenSigner
+    ) {
+        this.autoRemediationPolicy = autoRemediationPolicy;
+        this.approvalLockService = approvalLockService;
+        this.approvalTokenSigner = approvalTokenSigner;
     }
 
     public Map<String, Object> startManualInvestigation(InvestigateRequest req) {
@@ -101,6 +118,21 @@ public class IncidentOrchestrationService {
             String fingerprint = (alert.fingerprint() != null && !alert.fingerprint().isBlank())
                     ? alert.fingerprint()
                     : sha256Hex(alertName + "|" + service + "|" + uri);
+
+            Optional<String> activeThreadId = repository.findActiveSessionThreadIdByService(service);
+            if (activeThreadId.isPresent()) {
+                log.info("Suppressing firing alert {} for service={} because active session {} is already in progress",
+                        alertName, service, activeThreadId.get());
+                results.add(Map.of(
+                        "suppressed", true,
+                        "deduplicated", true,
+                        "reason", "ACTIVE_SESSION_EXISTS",
+                        "fingerprint", fingerprint,
+                        "threadId", activeThreadId.get(),
+                        "streamUrl", "/api/v1/incidents/" + activeThreadId.get() + "/stream"
+                ));
+                continue;
+            }
 
             String candidateThreadId = generateThreadId();
             Optional<String> existing = alertDedupStore.claimOrGetExisting(
@@ -395,6 +427,15 @@ public class IncidentOrchestrationService {
                         "WAITING_APPROVAL",
                         approvalPayload
                 );
+
+                tryAutoRemediateIfEligible(
+                        threadId,
+                        command.triggerSource(),
+                        approvalId,
+                        report,
+                        action,
+                        result.totalLatencyMs()
+                );
                 return;
             }
 
@@ -452,6 +493,100 @@ public class IncidentOrchestrationService {
                     "FAILED",
                     failPayload
             );
+        }
+    }
+
+    private void tryAutoRemediateIfEligible(
+            String threadId,
+            TriggerSource triggerSource,
+            long approvalId,
+            RootCauseReport report,
+            ProposedOpsAction action,
+            long preApprovalLatencyMs
+    ) {
+        if (autoRemediationPolicy == null || !autoRemediationPolicy.shouldAutoApprove(triggerSource, report)) {
+            return;
+        }
+        if (approvalRepository == null || approvalLockService == null || approvalTokenSigner == null
+                || approvalId <= 0 || action == null) {
+            log.warn("Auto-remediation eligible for threadId={} but security dependencies are unavailable; keeping WAITING_APPROVAL",
+                    threadId);
+            return;
+        }
+
+        String lockRequestId = approvalLockService.tryAcquire(threadId);
+        if (lockRequestId == null) {
+            log.info("Auto-remediation skipped for threadId={} because approval lock is held concurrently", threadId);
+            return;
+        }
+        try {
+            String mcpServer = (action.mcpServer() == null || action.mcpServer().isBlank())
+                    ? "mcp-ops-server" : action.mcpServer();
+            String toolName = action.toolName();
+            Map<String, Object> originalParams = action.toolArgs() == null ? Map.of() : action.toolArgs();
+            Map<String, Object> finalParams = approvalTokenSigner.normalizeBusinessParams(toolName, originalParams);
+            String approvalToken = approvalTokenSigner.signToken(threadId, toolName, finalParams, Duration.ofSeconds(60));
+
+            String approver = "auto-remediation-policy";
+            String comment = String.format(
+                    "受控自动修复策略放行（置信度 %.2f >= %.2f，工具 %s 位于可逆白名单）",
+                    report.overallConfidence(),
+                    autoRemediationPolicy.getMinConfidence(),
+                    toolName
+            );
+
+            int updated = approvalRepository.markDecisionIfPending(
+                    approvalId, "APPROVED", approver, comment, finalParams);
+            if (updated == 0) {
+                return;
+            }
+
+            repository.updateSessionStatus(threadId, "EXECUTING_OPS");
+
+            Map<String, Object> decidedPayload = new LinkedHashMap<>();
+            decidedPayload.put("approvalId", approvalId);
+            decidedPayload.put("decision", "APPROVED");
+            decidedPayload.put("approver", approver);
+            decidedPayload.put("finalParams", finalParams);
+            decidedPayload.put("comment", comment);
+            decidedPayload.put("autoApproved", true);
+            decidedPayload.put("confidence", report.overallConfidence());
+
+            emitAndRecord(
+                    threadId,
+                    SseEventType.APPROVAL_DECIDED,
+                    "AutoRemediationPolicy",
+                    "APPROVAL_DECIDED",
+                    mcpServer,
+                    toolName,
+                    finalParams,
+                    "策略自动审批通过: " + toolName + " (" + approver + ")",
+                    0L,
+                    "APPROVED",
+                    decidedPayload
+            );
+
+            ApprovalTicket ticket = new ApprovalTicket(
+                    approvalId,
+                    threadId,
+                    mcpServer,
+                    toolName,
+                    originalParams,
+                    finalParams,
+                    ApprovalDecisionStatus.APPROVED,
+                    approver,
+                    comment,
+                    approvalToken,
+                    Instant.now()
+            );
+            log.warn("Auto-remediation policy approved threadId={} tool={} confidence={}",
+                    threadId, toolName, report.overallConfidence());
+            resumeAfterApprovalAsync(threadId, ticket, report, preApprovalLatencyMs);
+        } catch (Exception ex) {
+            log.error("Auto-remediation failed for threadId={}; falling back to WAITING_APPROVAL: {}",
+                    threadId, ex.getMessage(), ex);
+        } finally {
+            approvalLockService.release(threadId, lockRequestId);
         }
     }
 

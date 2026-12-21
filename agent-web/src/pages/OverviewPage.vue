@@ -53,6 +53,9 @@
       />
     </div>
 
+    <!-- Autonomous Anomaly Watchdog & Auto-Remediation Policy -->
+    <WatchdogPanel />
+
     <!-- Fault Drill Scenarios -->
     <AppCard title="故障演练场景" :icon="IconInject">
       <template #actions>
@@ -84,8 +87,12 @@
 
         <label class="flex cursor-pointer items-center gap-2.5">
           <el-switch v-model="drillOptions.autoInvestigate" size="small" />
-          <span>注入后自动排障</span>
+          <span>注入后立即排障</span>
         </label>
+
+        <span class="text-xs text-fg-subtle">
+          关闭「注入后立即排障」可模拟真实线上故障，验证巡检哨兵 / Alertmanager 零点击自动发现
+        </span>
       </div>
 
       <ScenarioList
@@ -180,8 +187,10 @@ import MetricTile from '@/components/base/MetricTile.vue'
 import PageHeader from '@/components/base/PageHeader.vue'
 import RecentSessionList from '@/components/overview/RecentSessionList.vue'
 import ScenarioList from '@/components/overview/ScenarioList.vue'
+import WatchdogPanel from '@/components/overview/WatchdogPanel.vue'
 import NewInvestigationDialog from '@/components/shared/NewInvestigationDialog.vue'
 import { apiClient, ApiRequestError } from '@/api/client'
+import { useAutoIncidentMonitor } from '@/composables/useAutoIncidentMonitor'
 import { useChaosStatus } from '@/composables/useChaosStatus'
 import { usePendingApprovals } from '@/composables/usePendingApprovals'
 import {
@@ -233,6 +242,12 @@ const {
   recover: recoverChaos
 } = useChaosStatus()
 const { count: pendingCount, refresh: refreshPending } = usePendingApprovals()
+const { incidentVersion } = useAutoIncidentMonitor()
+
+watch(incidentVersion, () => {
+  void fetchDashboardData()
+  void refreshPending()
+})
 
 const drillOptions = reactive(loadDrillOptions())
 const optionsOpen = ref(false)
@@ -391,7 +406,7 @@ async function handleInject(scenario: ScenarioMetadata) {
         state: { fresh: true, title: `故障演练：${scenario.title}` }
       })
     } else {
-      ElMessage.success('故障已注入，未开启自动排障')
+      ElMessage.success('故障已注入，等待异常巡检哨兵 / Alertmanager 自动发现（约 10–15s）')
       void fetchDashboardData()
     }
   } catch (err) {

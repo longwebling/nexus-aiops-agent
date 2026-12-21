@@ -93,6 +93,25 @@ public class IncidentJdbcRepository {
         return max == null ? 0 : max;
     }
 
+    public Optional<String> findActiveSessionThreadIdByService(String targetService) {
+        if (targetService == null || targetService.isBlank()) {
+            return Optional.empty();
+        }
+        List<String> rows = jdbcTemplate.queryForList(
+                """
+                SELECT thread_id
+                FROM incident_session
+                WHERE target_service = ?
+                  AND status IN ('RUNNING', 'WAITING_APPROVAL', 'EXECUTING_OPS', 'VERIFYING')
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                String.class,
+                targetService
+        );
+        return rows.isEmpty() ? Optional.empty() : Optional.ofNullable(rows.get(0));
+    }
+
     public void updateSessionStatus(String threadId, String status) {
         jdbcTemplate.update(
                 "UPDATE incident_session SET status = ? WHERE thread_id = ?",

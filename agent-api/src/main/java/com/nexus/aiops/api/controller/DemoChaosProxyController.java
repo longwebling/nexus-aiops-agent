@@ -3,6 +3,8 @@ package com.nexus.aiops.api.controller;
 import com.nexus.aiops.api.dto.ApiResponse;
 import com.nexus.aiops.api.dto.InvestigateRequest;
 import com.nexus.aiops.api.service.IncidentOrchestrationService;
+import com.nexus.aiops.api.watchdog.AnomalyWatchdogService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
@@ -25,6 +27,7 @@ public class DemoChaosProxyController {
 
     private final RestClient targetClient;
     private final IncidentOrchestrationService orchestrationService;
+    private AnomalyWatchdogService watchdogService;
 
     public DemoChaosProxyController(
             RestClient.Builder restClientBuilder,
@@ -33,6 +36,11 @@ public class DemoChaosProxyController {
     ) {
         this.targetClient = restClientBuilder.baseUrl(targetBaseUrl).build();
         this.orchestrationService = orchestrationService;
+    }
+
+    @Autowired(required = false)
+    public void setWatchdogService(AnomalyWatchdogService watchdogService) {
+        this.watchdogService = watchdogService;
     }
 
     public record DemoInjectRequest(String scenarioCode, Boolean autoTraffic, Boolean autoInvestigate) {
@@ -67,6 +75,9 @@ public class DemoChaosProxyController {
                 .uri("/chaos/recover")
                 .retrieve()
                 .body(MAP_TYPE);
+        if (watchdogService != null) {
+            watchdogService.resetCooldownAndCounters();
+        }
         return ApiResponse.ok(resp);
     }
 

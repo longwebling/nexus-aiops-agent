@@ -1,0 +1,56 @@
+groups:
+  - name: nexus_target_production_alerts
+    interval: 5s
+    rules:
+      - alert: TargetHighP99Latency
+        expr: 1000 * histogram_quantile(0.99, sum(rate(http_server_requests_seconds_bucket{application="target-demo-service",uri=~"/api/.*"}[1m])) by (le, uri)) > 1500
+        for: 10s
+        labels:
+          severity: P1
+          service: target-demo-service
+        annotations:
+          summary: "target-demo-service {{ $labels.uri }} P99 latency exceeded 1500ms"
+          description: "Endpoint {{ $labels.uri }} P99 latency reached {{ printf \"%.1f\" $value }}ms (> 1500ms for 10s). Check slow SQL, indexes, and runtime pagination config."
+
+      - alert: TargetHigh5xxErrorRate
+        expr: 100 * sum(rate(http_server_requests_seconds_count{application="target-demo-service",uri=~"/api/.*",outcome="SERVER_ERROR"}[1m])) by (uri) / clamp_min(sum(rate(http_server_requests_seconds_count{application="target-demo-service",uri=~"/api/.*"}[1m])) by (uri), 0.001) > 5
+        for: 10s
+        labels:
+          severity: P0
+          service: target-demo-service
+        annotations:
+          summary: "target-demo-service {{ $labels.uri }} 5xx error rate exceeded 5%"
+          description: "Endpoint {{ $labels.uri }} 5xx error rate spiked to {{ printf \"%.1f\" $value }}% (> 5% for 10s). Check error logs, recent Git commits, and thread pools."
+
+      - alert: TargetThreadPoolRejected
+        expr: increase(nexus_thread_pool_rejected_total{application="target-demo-service"}[1m]) > 0
+        for: 10s
+        labels:
+          severity: P0
+          service: target-demo-service
+          uri: /api/orders/fulfill-async
+        annotations:
+          summary: "target-demo-service order-fulfill-pool is rejecting async tasks"
+          description: "Business thread pool order-fulfill-pool recorded {{ printf \"%.0f\" $value }} rejected tasks in the last minute. Check downstream timeouts and thread pool saturation."
+
+      - alert: TargetDbPoolOrHeapPressure
+        expr: sum(hikaricp_connections_pending{application="target-demo-service"}) > 0 or (100 * sum(jvm_memory_used_bytes{application="target-demo-service",area="heap"}) / clamp_min(sum(jvm_memory_max_bytes{application="target-demo-service",area="heap"}), 1)) > 85
+        for: 10s
+        labels:
+          severity: P1
+          service: target-demo-service
+          uri: /api/orders/search
+        annotations:
+          summary: "target-demo-service HikariCP pending threads or JVM heap pressure detected"
+          description: "HikariCP pending connections > 0 or JVM heap usage > 85% (current metric={{ printf \"%.1f\" $value }}). Check slow SQL and large pagination config."
+
+      - alert: AegisGatewayFaultRate
+        expr: 100 * sum(increase(aegis_gateway_requests_total{status=~"429|502|503|504"}[2m])) / clamp_min(sum(increase(aegis_gateway_requests_total[2m])), 1) > 10
+        for: 10s
+        labels:
+          severity: P0
+          service: target-demo-service
+          uri: /api/orders/ai-risk-check
+        annotations:
+          summary: "Upstream aegis-llm-gateway 429/5xx fault rate exceeded 10%"
+          description: "Calls to aegis-llm-gateway from /api/orders/ai-risk-check suffered {{ printf \"%.1f\" $value }}% 429/5xx failure rate (> 10% for 10s). Check gateway metrics and degrade policy."

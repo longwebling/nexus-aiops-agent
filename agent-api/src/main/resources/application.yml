@@ -61,6 +61,15 @@ nexus:
     wait-seconds: ${NEXUS_VERIFY_WAIT_SECONDS:5}
   target:
     base-url: ${TARGET_SERVICE_BASE_URL:http://localhost:8082}
+  watchdog:
+    enabled: ${NEXUS_WATCHDOG_ENABLED:true}
+    poll-interval-ms: ${NEXUS_WATCHDOG_POLL_INTERVAL_MS:5000}
+    consecutive-breaches-required: ${NEXUS_WATCHDOG_CONSECUTIVE_BREACHES:2}
+    prometheus-base-url: ${PROMETHEUS_BASE_URL:http://localhost:9090}
+    target-service: ${NEXUS_WATCHDOG_TARGET_SERVICE:target-demo-service}
+    auto-remediation-enabled: ${NEXUS_AUTO_REMEDIATION_ENABLED:false}
+    auto-remediation-min-confidence: ${NEXUS_AUTO_REMEDIATION_MIN_CONFIDENCE:0.85}
+    auto-remediation-allowed-tools: ${NEXUS_AUTO_REMEDIATION_ALLOWED_TOOLS:rollback_runtime_config,apply_endpoint_rate_limit,reset_business_thread_pool,switch_gateway_degrade_policy}
 
 management:
   endpoints:

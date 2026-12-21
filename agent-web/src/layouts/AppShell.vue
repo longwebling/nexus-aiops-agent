@@ -7,8 +7,8 @@
         to="/"
         class="flex items-center gap-3 px-4 py-5 no-underline"
       >
-        <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-brand text-white">
-          <IconBrand :size="16" :stroke-width="2" />
+        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand text-white">
+          <FoxLogo :size="22" />
         </div>
         <div class="min-w-0">
           <div class="truncate text-sm font-semibold leading-tight text-fg">
@@ -52,13 +52,17 @@
         </RouterLink>
       </nav>
 
-      <!-- Footer: Target Service Health + Version -->
-      <div class="border-t border-line px-4 py-3.5 text-xs">
+      <!-- Footer: Target Service Health + Watchdog + Version -->
+      <div class="border-t border-line px-4 py-3.5 text-xs space-y-1.5">
         <div class="flex items-center gap-2">
           <span class="h-2 w-2 shrink-0 rounded-full" :class="targetDotClass" />
           <span class="truncate text-fg-muted">{{ targetStatusText }}</span>
         </div>
-        <div class="mt-1.5 font-mono text-xs text-fg-subtle">
+        <div class="flex items-center gap-2">
+          <span class="h-2 w-2 shrink-0 rounded-full" :class="watchdogDotClass" />
+          <span class="truncate text-fg-muted">{{ watchdogStatusText }}</span>
+        </div>
+        <div class="pt-0.5 font-mono text-xs text-fg-subtle">
           v0.1.0
         </div>
       </div>
@@ -76,18 +80,20 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
+import FoxLogo from '@/components/base/FoxLogo.vue'
 import {
-  IconBrand,
   IconNavEval,
   IconNavIncidents,
   IconNavOverview
 } from '@/design/icons'
+import { useAutoIncidentMonitor } from '@/composables/useAutoIncidentMonitor'
 import { useChaosStatus } from '@/composables/useChaosStatus'
 import { usePendingApprovals } from '@/composables/usePendingApprovals'
 
 const route = useRoute()
 const { count: pendingCount } = usePendingApprovals()
 const { status: chaosStatus, error: chaosError } = useChaosStatus()
+const { watchdogStatus, watchdogError } = useAutoIncidentMonitor()
 
 const navItems = [
   { key: 'overview', label: '概览', to: '/', icon: IconNavOverview },
@@ -109,5 +115,19 @@ const targetStatusText = computed(() => {
   if (!chaosStatus.value) return '检查靶机状态…'
   if (activeFaultCount.value > 0) return `${activeFaultCount.value} 个故障注入中`
   return '靶机正常'
+})
+
+const watchdogDotClass = computed(() => {
+  if (watchdogError.value || !watchdogStatus.value) return 'bg-fg-subtle'
+  if (!watchdogStatus.value.enabled) return 'bg-fg-subtle'
+  if (!watchdogStatus.value.prometheusReachable) return 'bg-warning'
+  return watchdogStatus.value.autoRemediationEnabled ? 'bg-brand' : 'bg-success'
+})
+
+const watchdogStatusText = computed(() => {
+  if (watchdogError.value || !watchdogStatus.value) return '巡检哨兵离线'
+  if (!watchdogStatus.value.enabled) return '自动巡检已暂停'
+  if (!watchdogStatus.value.prometheusReachable) return '等待 Prometheus'
+  return watchdogStatus.value.autoRemediationEnabled ? '自动巡检 · 自动修复开' : '自动巡检运行中'
 })
 </script>

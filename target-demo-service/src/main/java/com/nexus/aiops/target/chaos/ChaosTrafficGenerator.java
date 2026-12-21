@@ -1,14 +1,17 @@
 package com.nexus.aiops.target.chaos;
 
 import com.nexus.aiops.target.config.TargetRuntimeConfig;
-import com.nexus.aiops.target.service.OrderBusinessService;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
 
-import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executors;
@@ -17,8 +20,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Lightweight background traffic generator that fires realistic workload while a fault
- * scenario is active so slow SQL logs, JSONL stack traces, and Prometheus curves populate automatically.
+ * Lightweight background traffic generator that fires realistic loopback HTTP workload while a fault
+ * scenario is active so slow SQL logs, JSONL stack traces, dynamic rate limits, and Micrometer/Prometheus
+ * http_server_requests_seconds_* curves populate automatically for Prometheus Alertmanager & Watchdog.
  */
 @Component
 public class ChaosTrafficGenerator {
@@ -26,7 +30,7 @@ public class ChaosTrafficGenerator {
     private static final Logger log = LoggerFactory.getLogger(ChaosTrafficGenerator.class);
 
     private final TargetRuntimeConfig runtimeConfig;
-    private final OrderBusinessService orderBusinessService;
+    private final RestClient localClient;
     private final AtomicBoolean trafficEnabled = new AtomicBoolean(false);
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "chaos-traffic-gen");
@@ -34,9 +38,18 @@ public class ChaosTrafficGenerator {
         return t;
     });
 
-    public ChaosTrafficGenerator(TargetRuntimeConfig runtimeConfig, OrderBusinessService orderBusinessService) {
+    public ChaosTrafficGenerator(
+            TargetRuntimeConfig runtimeConfig,
+            @Value("${server.port:8082}") int serverPort
+    ) {
         this.runtimeConfig = runtimeConfig;
-        this.orderBusinessService = orderBusinessService;
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(2));
+        factory.setReadTimeout(Duration.ofSeconds(10));
+        this.localClient = RestClient.builder()
+                .baseUrl("http://127.0.0.1:" + serverPort)
+                .requestFactory(factory)
+                .build();
         this.scheduler.scheduleAtFixedRate(this::tick, 1, 2, TimeUnit.SECONDS);
     }
 
@@ -60,38 +73,57 @@ public class ChaosTrafficGenerator {
 
         for (FaultScenarioCode scenario : active) {
             String traceId = "chaos-" + UUID.randomUUID().toString().replace("-", "").substring(0, 10);
-            MDC.put("traceId", traceId);
             try {
                 switch (scenario) {
-                    case SCENARIO_01_SLOW_SQL -> {
-                        MDC.put("endpoint", "/api/orders/search");
-                        orderBusinessService.searchOrders(1001L, "952", 50);
-                    }
-                    case SCENARIO_02_PROMO_NPE_COMMIT -> {
-                        MDC.put("endpoint", "/api/orders/checkout");
-                        orderBusinessService.checkout("ORD-AUTO-" + traceId, new BigDecimal("299.00"), null);
-                    }
+                    case SCENARIO_01_SLOW_SQL -> sendGet(
+                            "/api/orders/search?userId=1001&buyerPhone=952&pageSize=50", traceId);
+                    case SCENARIO_02_PROMO_NPE_COMMIT -> sendPost(
+                            "/api/orders/checkout",
+                            Map.of("orderNo", "ORD-AUTO-" + traceId, "rawAmount", "299.00"),
+                            traceId);
                     case SCENARIO_03_ASYNC_POOL_EXHAUSTED -> {
-                        MDC.put("endpoint", "/api/orders/fulfill-async");
                         for (int i = 0; i < 8; i++) {
-                            orderBusinessService.fulfillAsync("ORD-POOL-" + i);
+                            sendPost("/api/orders/fulfill-async",
+                                    Map.of("orderNo", "ORD-POOL-" + i),
+                                    traceId + "-" + i);
                         }
                     }
-                    case SCENARIO_04_COMPOUND_CONFIG_AND_SQL -> {
-                        MDC.put("endpoint", "/api/orders/search");
-                        orderBusinessService.searchOrders(1001L, "888", 50000);
-                    }
-                    case SCENARIO_05_GATEWAY_RATE_LIMIT -> {
-                        MDC.put("endpoint", "/api/orders/ai-risk-check");
-                        orderBusinessService.aiRiskCheck("ORD-AI-" + traceId, 880.0);
-                    }
+                    case SCENARIO_04_COMPOUND_CONFIG_AND_SQL -> sendGet(
+                            "/api/orders/search?userId=1001&buyerPhone=888&pageSize=50000", traceId);
+                    case SCENARIO_05_GATEWAY_RATE_LIMIT -> sendPost(
+                            "/api/orders/ai-risk-check",
+                            Map.of("orderNo", "ORD-AI-" + traceId, "amount", 880.0),
+                            traceId);
                 }
             } catch (Exception ex) {
-                log.error("Chaos workload failed for scenario={}: {}", scenario, ex.getMessage(), ex);
-            } finally {
-                MDC.clear();
+                log.debug("Chaos loopback request completed with client exception for scenario={}: {}",
+                        scenario, ex.getMessage());
             }
         }
+    }
+
+    private void sendGet(String uri, String traceId) {
+        localClient.get()
+                .uri(uri)
+                .header("X-Trace-Id", traceId)
+                .retrieve()
+                .onStatus(status -> true, (req, res) -> {
+                    // Fault scenarios intentionally produce 4xx/5xx responses; controller logs & metrics record them.
+                })
+                .toBodilessEntity();
+    }
+
+    private void sendPost(String uri, Map<String, Object> body, String traceId) {
+        localClient.post()
+                .uri(uri)
+                .header("X-Trace-Id", traceId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(body)
+                .retrieve()
+                .onStatus(status -> true, (req, res) -> {
+                    // Fault scenarios intentionally produce 4xx/5xx responses; controller logs & metrics record them.
+                })
+                .toBodilessEntity();
     }
 
     @PreDestroy
