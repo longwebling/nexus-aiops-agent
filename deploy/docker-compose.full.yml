@@ -280,6 +280,8 @@ services:
     depends_on:
       agent-api:
         condition: service_healthy
+    environment:
+      API_UPSTREAM: agent-api:8081
     ports:
       - "5174:80"
 

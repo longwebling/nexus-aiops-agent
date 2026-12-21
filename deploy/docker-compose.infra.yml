@@ -58,6 +58,19 @@ services:
       - --storage.tsdb.retention.time=24h
       - --web.enable-lifecycle
 
+  agent-web:
+    build:
+      context: ../agent-web
+      dockerfile: Dockerfile
+    container_name: nexus-agent-web
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-5174}:80"
+    environment:
+      API_UPSTREAM: ${WEB_API_UPSTREAM:-host.docker.internal:8081}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
 volumes:
   nexus_mysql_data:
   nexus_redis_data:
