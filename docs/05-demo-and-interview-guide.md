@@ -21,15 +21,15 @@
 
 | 时间段 | 画面聚焦 | 演示动作与解说核心卖点 |
 | :--- | :--- | :--- |
-| **0:00 ~ 0:20** | 左侧 `OverviewPage` + 故障注入栏 | 一键点击注入 **`SCENARIO_02_PROMO_NPE_COMMIT`**（或 **`SCENARIO_05_GATEWAY_RATE_LIMIT`**），展示靶机真实产生业务报错与流量指标飙升，随后一键发起智能排障。 |
-| **0:20 ~ 0:50** | 左侧 `IncidentDetailPage`（6 步进度条 + 并行专家卡片） | 实时展示 SSE 事件流：`TriageNode`（`fast-chat`）动态勾选专家分支（未选中专家 0 成本短路）→ `LogAgentNode` / `GitAgentNode` / `MetricsAgentNode` **虚拟线程真并行调用独立 HTTP/SSE MCP Server** → `EvidenceMergeNode` 按时间戳对齐多源证据链。 |
-| **0:50 ~ 1:15** | 左侧高危审批卡片 + 终端模拟杀停重启 | `SummaryNode`（`reasoning-pro`）输出结构化根因报告并提出高危止血提案（如 `rollback_runtime_config` / `switch_gateway_degrade_policy`），状态机在 `OpsExecuteNode` 前 **Interrupt 挂起**。现场停止并重启 `agent-api` 进程，刷新页面会话状态仍稳态停留在 `WAITING_APPROVAL`（证明 Redis Checkpoint 持久化生效）。 |
-| **1:15 ~ 1:40** | 左侧参数可编辑审批弹窗 + 复检对比 Tab | 打开审批抽屉可微调高危动作参数，点击批准：后端经 Redis `SET NX` 防重锁 + 单次 HMAC `approvalToken` 校验后，从 Redis Checkpoint 唤醒 `OpsExecuteNode → VerifyNode`，等待 5 秒后自动发起 3 次业务探活与日志/指标复检，输出 **`VERIFIED_RECOVERED`** 闭环报告。 |
+| **0:00 ~ 0:25** | 左侧 `OverviewPage`（巡检哨兵面板 + 故障演练栏） | 在演练选项中关闭「注入后立即排障」（或终端直接 `POST :8082/chaos/inject` 模拟真实线上故障），注入 **`SCENARIO_02_PROMO_NPE_COMMIT`**（或 **`SCENARIO_05_GATEWAY_RATE_LIMIT`**）。松开鼠标等待 10–15 秒，展示「异常自动巡检哨兵」从 `正常 (0/2) → 观察中 (1/2) → 告警中 (2/2)` 并自动在右上角弹出告警通知，点击一键跳转进入实时排障页（证明系统具备真实生产级零点击自动感知能力）。 |
+| **0:25 ~ 0:50** | 左侧 `IncidentDetailPage`（6 步进度条 + 并行专家卡片） | 实时展示 SSE 事件流：`TriageNode`（`fast-chat`）动态勾选专家分支（未选中专家 0 成本短路）→ `LogAgentNode` / `GitAgentNode` / `MetricsAgentNode` **虚拟线程真并行调用独立 HTTP/SSE MCP Server** → `EvidenceMergeNode` 按时间戳对齐多源证据链。 |
+| **0:50 ~ 1:15** | 左侧高危审批卡片 + 终端模拟杀停重启 | `SummaryNode`（`reasoning-pro`）输出结构化根因报告并提出高危止血提案（如 `rollback_runtime_config` / `switch_gateway_degrade_policy`），状态机在 `OpsExecuteNode` 前 **Interrupt 挂起**（此时即使故障持续报警也被活跃会话风暴抑制，0 重复建单）。现场停止并重启 `agent-api` 进程，刷新页面会话状态仍稳态停留在 `WAITING_APPROVAL`（证明 Redis Checkpoint 持久化生效）。 |
+| **1:15 ~ 1:40** | 左侧参数可编辑审批弹窗 + 复检对比 Tab | 打开审批抽屉可微调高危动作参数，点击批准：后端经 Redis `SET NX` 防重锁 + 单次 HMAC `approvalToken` 校验后，从 Redis Checkpoint 唤醒 `OpsExecuteNode → VerifyNode`，等待 5 秒后自动发起 3 次业务探活与日志/指标复检，输出 **`VERIFIED_RECOVERED`** 闭环报告（亦可在加时环节打开「受控自动修复」开关，展示 `auto-remediation-policy` 全程零点击自动止血恢复）。 |
 | **1:40 ~ 2:00** | 右侧 `Aegis Console (5173)` 审计流 + 左侧 `EvalReportListPage` | 切到右侧 Aegis 控制台按本次 `threadId` 过滤，展示全部 11 次分级路由明细（`Triage/专家 → fast-chat`、`Summary → reasoning-pro`）、TTFT、单次排障精准成本（`$0.01` 级）及首字前无感 Failover；最后切回左侧评测页展示三组消融实验量化收益（高噪场景 Token 降幅 **84.3%**）。 |
 
 ---
 
-## 二、 高频架构深挖面试问答（12 题，附源码与实测依据）
+## 二、 高频架构深挖面试问答（14 题，附源码与实测依据）
 
 ### Q1. 为什么选择 Multi-Agent 并行状态图（StateGraph），而不是把所有工具塞给一个单 Agent？
 - **核心痛点**：单 Agent 同时挂载 13~17 个工具时，工具 Schema Prompt 膨胀严重，工具选择容易幻觉与相互污染；串行 ReAct 排查日志 + SQL + Git + 指标耗时叠加，且原始长日志直接撑爆上下文窗口。
@@ -86,8 +86,22 @@
 - 前端重连或刷新页面时，通过 HTTP 头 `Last-Event-ID`（或 `?lastEventId=`）回传已收到的最大序号，后端直接从 MySQL `agent_step_trace WHERE event_seq > ?` 补发缺失事件，再无缝衔接实时推送流；Nginx 反代配置中显式关闭 `proxy_buffering off` 与 `proxy_cache off` 避免 SSE 帧被缓冲卡顿。
 
 ### Q11. Alertmanager 告警风暴打过来怎么办？
-- `AlertWebhookController` + `AlertDedupStore` 基于告警 `fingerprint`（或 `SHA-256(alertname|service|uri)`）在 Redis 实施 **5 分钟滑动窗口 `SET NX` 防抖**。同一故障引发的重复告警直接返回已有 `threadId` 与 SSE `streamUrl`，不会重复拉起多套 Multi-Agent 编排浪费大模型额度。
+- 本项目构建了**三级防风暴护栏**：
+  1. **10s 抗毛刺确认窗口**：Prometheus 5 条规则统一配置 `for: 10s`，内置 `AnomalyWatchdogService` 要求每 5s 采样**连续 2 次超标**（任一周期回落立即清零计数），避免瞬时尖峰误报；
+  2. **活跃会话风暴抑制**：`IncidentOrchestrationService` 在接警入口查询 `incident_session`，若同一 `target_service` 已存在 `RUNNING / WAITING_APPROVAL / EXECUTING_OPS / VERIFYING` 活跃会话，直接返回 `suppressed=true (ACTIVE_SESSION_EXISTS)` 与已有 `threadId`，避免同一故障触发多套规则同时建单；
+  3. **Redis 5 分钟指纹防抖冷却**：`RedisAlertDedupStore` 基于 `fingerprint`（或 `SHA-256(alertname|service|uri)`）执行 `SET NX EX 300s`，防止故障修复窗口期内重复拉起 Multi-Agent 浪费大模型配额（恢复基线或调用 `/api/v1/watchdog/reset-cooldown` 时自动清理）。
 
 ### Q12. 本地 16GB 内存如何同时跑起 MySQL + Redis + Prometheus + 网关 + 靶机 + 5 MCP + API + 前端？
 - 全栈开启 JDK 21 虚拟线程（`spring.threads.virtual.enabled=true`），消除传统 Tomcat/Jetty 大线程池栈内存开销；
 - 为 5 个轻量无状态 MCP Server 配置紧凑堆上限（`-Xms64m -Xmx192m -XX:MaxMetaspaceSize=128m`），靶机 `-Xmx256m`，`agent-api` `-Xmx384m`，整套后端总内存控制在 **~2.5 GB 以内**；并提供 `deploy/start-local-demo.ps1` 与 `deploy/docker-compose.full.yml` 一键启停。
+
+### Q13. 生产级自动发现为什么要做「Prometheus Alertmanager + 内置 Watchdog」双通道？真机实测踩过什么坑？
+- **双通道架构权衡**：
+  - **Channel 1（Prometheus `alert_rules.yml` + Alertmanager `:9093` 主动推送）** 是云原生标准生产接警方式，解耦监控平台与 AIOps 引擎；
+  - **Channel 2（`agent-api` 内置 `AnomalyWatchdogService` 5s 哨兵）** 为工作台提供 5 项核心指标实时卡片、连续超标计数与热启停控制面，即便外部 Alertmanager 未部署也能独立完成零点击自动监测，双通道最终收敛到同一个 `handleAlertmanagerWebhook` 防风暴入口。
+- **真机实测排坑（高频加分案例）**：在首次跑零点击 E2E 时发现注入 `SCENARIO_02` 后 Prometheus `TargetHigh5xxErrorRate` 连续 90s 为 `0.0%`；抓取 `/actuator/prometheus` 定位到原 `ChaosTrafficGenerator` 直接在 JVM 进程内调用 `OrderBusinessService`，绕过了 Spring WebMVC 导致 `http_server_requests_seconds_*` 未产生记录。将其重构为向本机 `/api/orders/*` 发送真实回环 HTTP 请求（携带 `X-Trace-Id`）后，不仅真实驱动了 Prometheus 曲线，还让 `TraceContextFilter` 动态限流在演练流量下同步生效；随后实测 `13.1s` 自动触发排障。
+
+### Q14. 开启「受控自动修复」后，如何既实现无人值守自愈，又不破坏高危变更的安全底线？
+- **默认人工门禁**：`nexus.watchdog.auto-remediation-enabled` 默认 `false`，线上基线永远是 Human-in-the-loop；前端开启开关必须经过二次安全确认弹窗。
+- **四重准入门槛（`AutoRemediationPolicy`）**：开启后仅当同时满足 ① `triggerSource == ALERT_WEBHOOK`（手动排查绝不自动放行）② `requiresHighRiskAction == true` ③ `overallConfidence >= 0.85` ④ `proposedAction.toolName` 属于 4 项可逆止血工具白名单（`rollback_runtime_config` / `apply_endpoint_rate_limit` / `reset_business_thread_pool` / `switch_gateway_degrade_policy`）才允许自动放行。
+- **严禁绕过任何加密安全链路**：自动放行路径与人工审批**100% 复用同一套防线**——依然抢占 Redis `SET NX` 分布式锁、CAS 写入 MySQL `approval_record`（`approver="auto-remediation-policy"` 留痕可审计）、签发绑定规范化参数哈希的 60s 单次 HMAC `approvalToken`、经 `OpsExecuteNode → mcp-ops-server:8095` 验签执行并由 `VerifyNode` 3 次业务探活验证（真机实测 `inc_20261221_d0409cf0` 153.2s 全自动完成 `VERIFIED_RECOVERED`）。

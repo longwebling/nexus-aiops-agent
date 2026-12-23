@@ -11,9 +11,12 @@
 **基于标准 MCP 协议与 Multi-Agent 动态并行图编排的企业级智能排障平台**
 
 Spring AI Alibaba Graph 动态子集并行 · 4+1 MCP 读写物理隔离 · Redis Checkpoint 跨重启审批<br/>
-三级上下文压缩与 Schema 自修复 · 40+5 双轨自动化评测 · 与 `aegis-llm-gateway` 全链路联动
+Prometheus/Alertmanager + Watchdog 双通道自动发现与受控自愈 · 40+5 双轨评测 · 联动 `aegis-llm-gateway`
 
 <p>
+  <a href="https://github.com/longwebling/nexus-aiops-agent/actions/workflows/ci.yml">
+    <img src="https://github.com/longwebling/nexus-aiops-agent/actions/workflows/ci.yml/badge.svg" alt="CI" />
+  </a>
   <img src="https://img.shields.io/badge/Java-21_LTS-ED8B00?style=flat-square&logo=openjdk&logoColor=white" alt="Java 21" />
   <img src="https://img.shields.io/badge/Spring_Boot-3.4.5-6DB33F?style=flat-square&logo=springboot&logoColor=white" alt="Spring Boot 3.4.5" />
   <img src="https://img.shields.io/badge/Spring_AI-1.0_MCP-6DB33F?style=flat-square&logo=spring&logoColor=white" alt="Spring AI 1.0 MCP" />
@@ -55,6 +58,7 @@ Spring AI Alibaba Graph 动态子集并行 · 4+1 MCP 读写物理隔离 · Redi
 | **单 Agent 挂载十余工具，幻觉与 Token 爆炸**：万字框架堆栈与历史噪音日志直接淹没推理上下文 | **三级上下文压缩**（MCP 源头栈折叠 → 客户端 `4000 chars` 硬截断 → `DiagnosticEvidence` 卡片提炼）+ 单专家 4 步/全局 16 步熔断与重复指纹阻断 |
 | **工具集成耦合且读写混杂**：本地 Bean 直调难复用，LLM 一旦幻觉即可误触写操作或删库 SQL | **4+1 独立进程 HTTP/SSE MCP 集群**（`agent-core` 编译期零依赖）；MySQL 只读账号 + **JSqlParser AST 白名单**；写操作物理隔离至 `mcp-ops-server` |
 | **高危变更缺审批、重启丢现场、修复无验证**：放任自动写操作风险极高，内存挂起无法跨重启恢复 | **Graph Interrupt + Redis Checkpoint** 跨进程无损恢复 + `SET NX` 并发防重锁 + 单次 **HMAC `approvalToken`** 验签 + **`VerifyNode` 5s 自动探活复检** |
+| **仅靠人工点击发起排查，无法无人值守感知线上异常**：Demo 级系统只能演练，真实故障发生时无法主动发现与响应 | **Prometheus Alertmanager + 内置 Watchdog 双通道监测**（5 条生产规则 + 10s 防毛刺 + 活跃会话风暴抑制 + 5min 冷却），默认人工审批门禁，亦支持热切换高置信度白名单**受控自动修复** |
 
 ---
 
@@ -65,9 +69,9 @@ Spring AI Alibaba Graph 动态子集并行 · 4+1 MCP 读写物理隔离 · Redi
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/assets/preview-overview.png" alt="总览台与 5 大混沌故障一键注入" width="100%" />
-      <h4>⚡ 总览台与 5 大混沌故障一键注入</h4>
-      <p>实时监测电商订单靶机（20 万行数据）健康状态、活跃会话与恢复率；一键注入慢 SQL、空指针提交、线程池打满、复合雪崩与 Aegis 网关限流 5 类标准故障。</p>
+      <img src="docs/assets/preview-overview.png" alt="总览台、异常自动巡检哨兵与 5 大混沌故障" width="100%" />
+      <h4>⚡ 总览台、异常自动巡检哨兵与 5 大混沌故障</h4>
+      <p>实时展示 5 项 Prometheus 生产指标规则状态、巡检与受控自动修复热切换开关及 20 万行电商靶机健康态；关闭「注入后立即排障」即可体验零点击自动发现与右上角实时告警弹窗联动。</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/assets/preview-process.png" alt="并行专家排查过程与 MCP 工具轨迹" width="100%" />
@@ -112,6 +116,8 @@ curl -X POST http://localhost:8081/api/v1/incidents/{threadId}/approval \
   -d '{"decision":"APPROVED","approver":"sre-oncall","comment":"批准切换备用路由降级止血"}'
 ```
 
+> **🤖 生产级零点击模式（无需调用 `/investigate`）**：直接向靶机注入真实故障（`POST http://localhost:8082/chaos/inject`），**Prometheus Alertmanager** 与内置 **Watchdog 哨兵** 会在 **10–15 秒**内连续 2 次确认指标越界并自动发起排障，工作台右上角自动弹出告警跳转通知；如需体验无人值守自愈，可在总览页开启 **「受控自动修复」**（或调用 `PUT /api/v1/watchdog/config` 设 `autoRemediationEnabled=true`），对置信度 `≥ 0.85` 的白名单可逆动作经分布式锁与单次 HMAC 令牌自动完成止血与复检。
+
 ### 🎯 内置 5 大闭环故障演练场景 & 双项目生态联动
 
 > **双项目协同架构**：默认 `gateway` 模式将所有大模型推理分级接入兄弟项目 **[`aegis-llm-gateway`](https://github.com/longwebling/aegis-llm-gateway)**（分诊与专家取证走 `fast-chat`，跨源归纳与裁判走 `reasoning-pro`，透传 `X-Trace-Id` 实现单次排障成本 100% 精确对账，并将网关实时遥测纳入排障视野）；同时保留 `standalone` 模式支持直连 DeepSeek / Qwen 等任意 OpenAI 兼容服务。
@@ -128,11 +134,12 @@ curl -X POST http://localhost:8081/api/v1/incidents/{threadId}/approval \
 
 ## 🏗️ 系统架构与编排链路
 
-所有排障请求（工作台手动触发或 Alertmanager 5 分钟防抖 Webhook）进入 `agent-api` 后，沿 **动态并行取证 → 证据归并 → 强推理归纳 → 人工断点审批 → 受控执行与探活复检** 全状态机流转：
+所有排障请求（工作台手动触发、Prometheus Alertmanager 主动推送或内置 Watchdog 5s 巡检哨兵）进入 `agent-api` 后，先经 **10s 防毛刺 + 活跃会话风暴抑制 + Redis 5min 冷却** 过滤，再沿 **动态并行取证 → 证据归并 → 强推理归纳 → 人工断点审批 / 受控自动策略 → 加密执行与探活复检** 全状态机流转：
 
 ```mermaid
 flowchart LR
-    Entry["触发入口<br/>工作台 / Alertmanager"] --> Triage["1. TriageNode<br/>fast-chat 动态路由"]
+    Entry["触发入口<br/>工作台手动 / Alertmanager<br/>+ Watchdog 5s 双通道巡检"] --> Guard["防毛刺与风暴抑制<br/>10s 确认 / 活跃会话拦截 / 5m 冷却"]
+    Guard --> Triage["1. TriageNode<br/>fast-chat 动态路由"]
     Triage --> FanOut{"动态 1~4 路并行<br/>虚拟线程 Fan-out"}
 
     FanOut --> LogA["LogAgent<br/>mcp-log :8091"]
@@ -150,7 +157,7 @@ flowchart LR
 
     Gate -- "否 (READ_ONLY)" --> Done["归档 & SSE 完结"]
     Gate -- "是 (HIGH_RISK)" --> Pause["4. Graph Interrupt<br/>Redis Checkpoint 持久化"]
-    Pause --> Approve["人工审批 / 参数微调<br/>SET NX 锁 + 单次 HMAC"]
+    Pause --> Approve["默认人工审批 / 可选受控自愈<br/>SET NX 锁 + 60s 单次 HMAC + 审计"]
     Approve --> Ops["5a. OpsExecuteNode<br/>mcp-ops :8095 受控执行"]
     Ops --> Verify["5b. VerifyNode<br/>5s 窗口 + 3 次探活复检"]
     Verify --> Done
@@ -233,6 +240,18 @@ flowchart LR
 
 </details>
 
+<details>
+<summary><b>7. 生产级双通道零点击自动发现、三级防风暴与受控自动修复闭环</b></summary>
+<br/>
+
+- **工程痛点**：依赖人工点击演练按钮只能做展示，无法适配真实线上突发；但直接接入监控告警极易遭遇瞬时毛刺误报、同类故障风暴轰炸，甚至盲目自动执行高危运维写操作引发二次事故。
+- **实现方案**（[`alert_rules.yml`](deploy/prometheus/alert_rules.yml) · [`alertmanager.yml`](deploy/alertmanager/alertmanager.yml) · [`AnomalyWatchdogService.java`](agent-api/src/main/java/com/nexus/aiops/api/watchdog/AnomalyWatchdogService.java) · [`AutoRemediationPolicy.java`](agent-api/src/main/java/com/nexus/aiops/api/watchdog/AutoRemediationPolicy.java) · [`WatchdogController.java`](agent-api/src/main/java/com/nexus/aiops/api/controller/WatchdogController.java) · [`IncidentOrchestrationService.java`](agent-api/src/main/java/com/nexus/aiops/api/service/IncidentOrchestrationService.java) · [`ChaosTrafficGenerator.java`](target-demo-service/src/main/java/com/nexus/aiops/target/chaos/ChaosTrafficGenerator.java) · [`WatchdogPanel.vue`](agent-web/src/components/overview/WatchdogPanel.vue) · [`useAutoIncidentMonitor.ts`](agent-web/src/composables/useAutoIncidentMonitor.ts)）：
+  - **双通道统一接警**：标准云原生 **Prometheus 5 条 PromQL 规则（`for: 10s`）+ Alertmanager (`:9093`) 主动推送** 与 `agent-api` 内置 **Watchdog 5s 巡检哨兵（连续 2 次超标确认）** 双通道并存，共享同一套 Webhook 去重与编排入口。
+  - **三级防风暴护栏**：`10s` 抗毛刺确认窗口 → **活跃会话抑制**（同服务存在 `RUNNING / WAITING_APPROVAL / EXECUTING_OPS / VERIFYING` 时直接返回 `ACTIVE_SESSION_EXISTS`）→ Redis `5 分钟` 指纹冷却（恢复基线自动重置）。
+  - **安全零妥协的受控自愈**：默认坚守人工审批（`autoRemediationEnabled=false`）；前端支持经二次确认热开启受控自愈，仅对 **`ALERT_WEBHOOK` + `overallConfidence >= 0.85` + 4 项可逆白名单工具** 自动放行，且**严格走完 Redis 分布式锁 + MySQL `approval_record` 审计（`approver="auto-remediation-policy"`）+ 60s 单次 HMAC 令牌签发 + `OpsExecuteNode` + `VerifyNode` 探活**全链路。
+
+</details>
+
 ---
 
 ## 📈 实测消融评测与双项目联调收益
@@ -257,6 +276,13 @@ flowchart LR
 | **`SCENARIO_02_PROMO_NPE_COMMIT`** | `standalone` | `CODE_BUG_COMMIT` / `rollback_runtime_config` | **`VERIFIED_RECOVERED`** · **10.00/10** | 29,724 Tokens，77.3s 自动完成注入→审批→复检→恢复 |
 | **`SCENARIO_05_GATEWAY_RATE_LIMIT`** | **`gateway`（Aegis）** | `LLM_GATEWAY_FAULT` / `switch_gateway_degrade_policy` | **`VERIFIED_RECOVERED`** · **10.00/10** | 共 11 次网关调用（10 `fast-chat` + 1 `reasoning-pro`），双项目 Token **100% 精确对账**（`35,130` / `38,750`），单次成本 **`$0.010 ~ $0.011`**，实测触发 Aegis 首字前无感 Failover |
 
+### 3. 生产级零点击自动发现与受控自愈真机实测（不调用 `/investigate`）
+
+| 实测场景 | 自动修复策略 | 自动感知耗时 | 闭环轨迹与防风暴 / 安全审计验证 |
+| :--- | :---: | :---: | :--- |
+| **Test A（`inc_20261221_5612cbfc`）**<br/>直接向靶机注 S02 故障 | 默认关闭（HITL） | **`13.1s`** | 连续 2 次 5xx 超标（`32.75% → 48.74%`）自动建单；定性 `CODE_BUG_COMMIT`（`0.86`）后安全停留在 `WAITING_APPROVAL`；期间高频告警全部命中 `ACTIVE_SESSION_EXISTS` 抑制（**0 重复建单**） |
+| **Test B（`inc_20261221_d0409cf0`）**<br/>直接向靶机注 S02 故障 | 开启受控自愈（`≥ 0.85`） | **`12.2s`** | 自动触发 → 多 Agent 取证（`0.87`）→ `auto-remediation-policy` 加锁、审计落库并签发 60s HMAC → 自动回滚 `order.promo.v2.enabled=false` → 3 次探活 `[200, 200, 200]`（均值 `7.0ms`，新增 ERROR `0` 条）→ 全程 **153.2s** 零点击 **`VERIFIED_RECOVERED`** |
+
 ---
 
 ## 🚀 快速启动
@@ -269,15 +295,14 @@ flowchart LR
 # 1. 复制环境变量配置（standalone 模式填入模型 Key；gateway 模式默认直连项目一 aegis-llm-gateway:8080）
 Copy-Item .env.example .env
 
-# 2. 编译打包全部 12 个后端模块并启动独立基础容器（MySQL:13306 / Redis:16379 / Prometheus:9090）
+# 2. 编译打包全部 12 个后端模块并启动基础容器（MySQL:13306 / Redis:16379 / Prometheus:9090 / Alertmanager:9093 / 前端:5174）
 mvn clean package -DskipTests
 docker compose -f deploy/docker-compose.infra.yml up -d
 
 # 3. 一键拉起靶机 + 5 个独立 MCP Server + agent-api（切独立直连只需改为 -Profile standalone）
 .\deploy\start-local-demo.ps1 -Profile gateway -GatewayApiKey sk-aegis-dev-123456 -EnableTargetLiveGatewayCall
 
-# 4. 启动排障工作台前端（访问 http://localhost:5174；结束体验运行 .\deploy\stop-local-demo.ps1）
-cd agent-web ; npm install ; npm run dev
+# 4. 访问已随基础容器启动的排障工作台 http://localhost:5174（或本地热更新开发：cd agent-web ; npm install ; npm run dev）
 ```
 
 ### 2. 全栈 Docker Compose 一键编排 & 自动化消融复现
@@ -306,11 +331,12 @@ nexus-aiops-agent/
 │   ├── mcp-metrics-server/    # READ_ONLY Prometheus RED/JVM/线程池 + Aegis 网关实时遥测 (:8094)
 │   └── mcp-ops-server/        # HIGH_RISK_WRITE 受控配置回滚、限流、线程池重置与网关降级 (:8095)
 ├── agent-core/                # Multi-Agent 动态并行图编排、Redis Checkpoint 与护栏核心 (零依赖 mcp-servers)
-├── agent-api/                 # 主后端入口 (:8081, REST / Alertmanager Webhook / SSE / 审批恢复 / 评测与网关观测)
+├── agent-api/                 # 主后端入口 (:8081, REST / Alertmanager Webhook / Watchdog 巡检 / SSE / 审批恢复 / 评测与网关观测)
 ├── agent-eval/                # 双轨自动化评测模块 (40 离线快照 + 5 在线 E2E + 三变体消融 + Judge 报表)
 ├── agent-web/                 # Vue 3.5 + TypeScript + Element Plus + Tailwind 暗黑排障工作台 (:5174)
-├── deploy/                    # docker-compose.infra/full.yml、Dockerfile、MySQL/Prometheus 初始化与一键启停脚本
-└── docs/                      # 5 篇完整工程规格说明书、2 分钟演示分镜脚本、12 题架构面试手册与高清素材
+├── deploy/                    # docker-compose.infra/full.yml、Prometheus 规则、Alertmanager 配置、MySQL 初始化与启停脚本
+├── .github/workflows/ci.yml   # GitHub Actions CI（12 模块后端单测 + Vue 3 构建校验 + Docker Compose 语法验证）
+└── docs/                      # 5 篇完整工程规格说明书、2 分钟演示分镜脚本、14 题架构面试手册与高清素材
 ```
 
 ### 📚 工程规格与面试深挖文档索引
@@ -321,4 +347,4 @@ nexus-aiops-agent/
 | **[02 — 5 大 MCP Server 契约与故障靶机规格](docs/02-mcp-tools-and-target-spec.md)** | 17 个标准 MCP 工具 Schema、JSqlParser AST 白名单、单次 `approvalToken` 验签与 5 大闭环矩阵 |
 | **[03 — REST/SSE 接口协议与数据库 Schema](docs/03-api-sse-and-db-schema.md)** | 全部 REST/Webhook 接口、11 类 SSE 事件载荷协议（含 `Last-Event-ID`）与完整 MySQL 8.0 DDL |
 | **[04 — 自动化评测体系与本地研发落地指南](docs/04-evaluation-and-dev-guide.md)** | 40+5 双轨评测设计、LLM-as-a-Judge 10 分制 Rubric、Maven 无环依赖约束与 16GB 内存预算 |
-| **[05 — 双项目演示分镜与高频架构面试深挖指南](docs/05-demo-and-interview-guide.md)** | **2 分钟双屏录屏分镜脚本**（含跨重启审批与 Aegis 成本联动）+ **12 道高频架构深挖问答** |
+| **[05 — 双项目演示分镜与高频架构面试深挖指南](docs/05-demo-and-interview-guide.md)** | **2 分钟双屏录屏分镜脚本**（含零点击自动发现、跨重启审批与 Aegis 成本联动）+ **14 道高频架构深挖问答** |
